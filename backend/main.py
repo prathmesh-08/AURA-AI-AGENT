@@ -2,9 +2,6 @@
 from fastapi import FastAPI
 
 from app.api.routes.chat import router as chat_router
-from app.core.logging_config import setup_logging
-
-setup_logging()
 
 app = FastAPI(
     title="AURA AI Agent",
@@ -12,6 +9,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# Register chat API routes
 app.include_router(chat_router)
 
 
@@ -25,4 +23,6 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy"
+    }

@@ -35,7 +35,6 @@ def chat(request: ChatRequest):
 
     try:
         answer = generate_ai_response(history)
-
         add_ai_message(conversation_id, answer)
 
         return {
@@ -46,6 +45,9 @@ def chat(request: ChatRequest):
         }
 
     except Exception as error:
+        print(
+            f"AURA CHAT ERROR: {type(error).__name__}: {error}"
+        )
 
         remove_last_user_message(conversation_id)
 
