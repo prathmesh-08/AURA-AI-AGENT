@@ -2,7 +2,8 @@
 from fastapi import APIRouter, HTTPException
 
 from app.schemas.chat import ChatRequest, ClearChatRequest
-from app.services.ai_service import generate_ai_response
+from app.agent.graph import run_agent
+
 from app.services.memory_service import (
     add_user_message,
     add_ai_message,
@@ -34,7 +35,8 @@ def chat(request: ChatRequest):
     history = add_user_message(conversation_id, message)
 
     try:
-        answer = generate_ai_response(history)
+        answer = run_agent(history)
+
         add_ai_message(conversation_id, answer)
 
         return {
@@ -46,14 +48,14 @@ def chat(request: ChatRequest):
 
     except Exception as error:
         print(
-            f"AURA CHAT ERROR: {type(error).__name__}: {error}"
+            f"AURA AGENT ERROR: {type(error).__name__}: {error}"
         )
 
         remove_last_user_message(conversation_id)
 
         raise HTTPException(
             status_code=502,
-            detail="AI service request failed. Please try again."
+            detail="AI agent request failed. Please try again."
         ) from error
 
 
