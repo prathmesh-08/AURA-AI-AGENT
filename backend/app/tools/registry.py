@@ -1,16 +1,18 @@
 
 from app.tools.calculator import calculator
+from app.tools.text_analyzer import text_analyzer
 
 
-# All available AURA tools
+# Central registry of available AURA tools
 TOOL_REGISTRY = {
-    "calculator": calculator
+    "calculator": calculator,
+    "text_analyzer": text_analyzer,
 }
 
 
 def execute_tool(tool_name: str, arguments: dict):
     """
-    Find and execute a registered tool.
+    Find and safely execute a registered tool.
     """
 
     tool = TOOL_REGISTRY.get(tool_name)

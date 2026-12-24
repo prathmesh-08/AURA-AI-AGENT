@@ -1,6 +1,11 @@
+
 from typing import TypedDict
 
 
 class AgentState(TypedDict):
-    history: list[dict]
+    contents: list
     response: str
+    tool_calls: list[dict]
+    tool_results: list[dict]
+    steps: int
+    error: str
