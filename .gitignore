@@ -3,11 +3,18 @@
 venv/
 __pycache__/
 *.pyc
+
+# Environment variables and secrets
 .env
+credentials.json
+token.json
+client_secret*.json
 
 # VS Code
 .vscode/
 
 # System
 .DS_Store
+
+# Backup files
 *_backup.py
