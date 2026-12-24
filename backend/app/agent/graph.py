@@ -9,15 +9,10 @@ from app.agent.nodes import (
     fallback_node,
 )
 
-
 MAX_TOOL_ROUNDS = 5
 
-
 def route_after_agent(state: AgentState) -> str:
-    """
-    Decide whether to execute tools, use fallback,
-    or finish the workflow.
-    """
+    """Control the next workflow step."""
 
     if state.get("error"):
         return "fallback"
@@ -30,18 +25,14 @@ def route_after_agent(state: AgentState) -> str:
 
     return "end"
 
-
-# Create the LangGraph workflow
 workflow = StateGraph(AgentState)
 
 workflow.add_node("agent", agent_node)
 workflow.add_node("execute_tools", tool_execution_node)
 workflow.add_node("fallback", fallback_node)
 
-# Starting point
 workflow.add_edge(START, "agent")
 
-# Conditional routing
 workflow.add_conditional_edges(
     "agent",
     route_after_agent,
@@ -52,22 +43,13 @@ workflow.add_conditional_edges(
     },
 )
 
-# After tool execution, return to the agent
 workflow.add_edge("execute_tools", "agent")
-
-# Fallback ends the workflow
 workflow.add_edge("fallback", END)
 
-# Compile the graph
 agent_graph = workflow.compile()
 
-
 def run_agent(history: list[dict]) -> str:
-    """
-    Convert conversation history into Gemini contents,
-    execute the LangGraph workflow, and preserve
-    exact tool outputs in the final response.
-    """
+    """Run AURA with centralized state and execution tracking."""
 
     if not history:
         raise ValueError(
@@ -101,7 +83,6 @@ def run_agent(history: list[dict]) -> str:
             "No valid conversation messages found."
         )
 
-    # Initial agent state
     initial_state = {
         "contents": contents,
         "response": "",
@@ -109,14 +90,13 @@ def run_agent(history: list[dict]) -> str:
         "tool_results": [],
         "steps": 0,
         "error": "",
+        "status": "running",
+        "execution_trace": [],
     }
 
-    # Execute the complete workflow
     result = agent_graph.invoke(initial_state)
 
     final_response = result.get("response", "")
-
-    # Preserve exact outputs returned by tools
     tool_results = result.get("tool_results", [])
 
     if tool_results:
