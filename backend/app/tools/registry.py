@@ -1,3 +1,4 @@
+
 from app.tools.calculator import calculator
 from app.tools.text_analyzer import text_analyzer
 
@@ -8,13 +9,12 @@ from app.services.gmail_service import (
 )
 
 
-# Central registry of available AURA tools
+# Only read-only Gmail tools and safe utility tools
+# are available to Gemini through this registry.
+# Gmail draft creation is deliberately excluded.
 TOOL_REGISTRY = {
-    # Existing tools
     "calculator": calculator,
     "text_analyzer": text_analyzer,
-
-    # Gmail tools
     "get_latest_emails": get_latest_emails,
     "search_emails": search_emails,
     "get_email_details": get_email_details,
@@ -22,9 +22,7 @@ TOOL_REGISTRY = {
 
 
 def execute_tool(tool_name: str, arguments: dict):
-    """
-    Find and safely execute a registered tool.
-    """
+    """Find and safely execute a registered tool."""
 
     tool = TOOL_REGISTRY.get(tool_name)
 

@@ -1,6 +1,7 @@
 
 from typing import TypedDict
 
+
 class AgentState(TypedDict):
     contents: list
     response: str
@@ -10,3 +11,4 @@ class AgentState(TypedDict):
     error: str
     status: str
     execution_trace: list[dict]
+    conversation_key: str

@@ -4,6 +4,8 @@ from google.genai import types
 from app.agent.state import AgentState
 from app.services.ai_service import generate_gemini_response
 from app.tools.registry import execute_tool
+from app.services.draft_service import create_pending_email_draft
+
 
 def agent_node(state: AgentState) -> dict:
     """Generate a response or select tools using Gemini."""
@@ -16,7 +18,6 @@ def agent_node(state: AgentState) -> dict:
 
         tool_calls = result["tool_calls"]
         current_steps = state.get("steps", 0)
-
         new_steps = current_steps + (1 if tool_calls else 0)
 
         status = "running" if tool_calls else "completed"
@@ -58,20 +59,44 @@ def agent_node(state: AgentState) -> dict:
             "execution_trace": trace,
         }
 
+
 def tool_execution_node(state: AgentState) -> dict:
-    """Execute selected tools and preserve their exact outputs."""
+    """Execute tools while enforcing approval-aware draft preparation."""
 
     try:
         function_response_parts = []
         new_results = []
 
         for tool_call in state.get("tool_calls", []):
-
             tool_name = tool_call["name"]
             arguments = tool_call["arguments"]
 
-            result = execute_tool(tool_name, arguments)
-            result_text = str(result)
+            if tool_name == "prepare_email_draft":
+                result = create_pending_email_draft(
+                    conversation_key=state["conversation_key"],
+                    recipient=arguments.get("recipient", ""),
+                    subject=arguments.get("subject", ""),
+                    body=arguments.get("body", ""),
+                    original_message_id=(
+                        arguments.get("original_message_id") or None
+                    ),
+                )
+
+                result_text = (
+                    "Email preview prepared successfully. "
+                    "It is pending user approval and has NOT been "
+                    "saved to Gmail or sent. "
+                    f"Approval draft ID: {result['id']}\n"
+                    f"To: {result['recipient']}\n"
+                    f"Subject: {result['subject']}\n"
+                    f"Body:\n{result['body']}\n"
+                    "Tell the user to review the preview and approve "
+                    "it through the approval action."
+                )
+
+            else:
+                result = execute_tool(tool_name, arguments)
+                result_text = str(result)
 
             new_results.append({
                 "tool": tool_name,
@@ -129,6 +154,7 @@ def tool_execution_node(state: AgentState) -> dict:
             "status": "failed",
             "execution_trace": trace,
         }
+
 
 def fallback_node(state: AgentState) -> dict:
     """Handle workflow failures and execution limits."""

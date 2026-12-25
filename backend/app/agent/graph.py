@@ -11,6 +11,7 @@ from app.agent.nodes import (
 
 MAX_TOOL_ROUNDS = 5
 
+
 def route_after_agent(state: AgentState) -> str:
     """Control the next workflow step."""
 
@@ -24,6 +25,7 @@ def route_after_agent(state: AgentState) -> str:
         return "tools"
 
     return "end"
+
 
 workflow = StateGraph(AgentState)
 
@@ -48,13 +50,17 @@ workflow.add_edge("fallback", END)
 
 agent_graph = workflow.compile()
 
-def run_agent(history: list[dict]) -> str:
-    """Run AURA with centralized state and execution tracking."""
+
+def run_agent(history: list[dict], conversation_key: str) -> str:
+    """Run AURA with conversation-aware state management."""
 
     if not history:
         raise ValueError(
             "Conversation history cannot be empty."
         )
+
+    if not conversation_key or not conversation_key.strip():
+        raise ValueError("Conversation ID cannot be empty.")
 
     contents = []
 
@@ -92,6 +98,7 @@ def run_agent(history: list[dict]) -> str:
         "error": "",
         "status": "running",
         "execution_trace": [],
+        "conversation_key": conversation_key,
     }
 
     result = agent_graph.invoke(initial_state)

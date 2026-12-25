@@ -11,6 +11,11 @@ from app.services.memory_service import (
     clear_history,
 )
 
+from app.services.draft_service import (
+    get_latest_pending_email_draft,
+)
+
+
 router = APIRouter()
 
 
@@ -35,15 +40,20 @@ def chat(request: ChatRequest):
     history = add_user_message(conversation_id, message)
 
     try:
-        answer = run_agent(history)
+        answer = run_agent(history, conversation_id)
 
         add_ai_message(conversation_id, answer)
+
+        pending_draft = get_latest_pending_email_draft(
+            conversation_id
+        )
 
         return {
             "conversation_id": conversation_id,
             "user_message": message,
             "aura_response": answer,
-            "history_messages": len(history)
+            "history_messages": len(history),
+            "pending_draft": pending_draft,
         }
 
     except Exception as error:

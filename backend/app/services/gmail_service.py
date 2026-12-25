@@ -1,5 +1,6 @@
 
 import base64
+from email.message import EmailMessage
 from pathlib import Path
 
 from google.auth.transport.requests import Request
@@ -123,6 +124,9 @@ def extract_email_details(message):
         "thread_id": message.get("threadId"),
         "sender": header_map.get("from", ""),
         "to": header_map.get("to", ""),
+        "reply_to": header_map.get("reply-to", ""),
+        "message_id_header": header_map.get("message-id", ""),
+        "references": header_map.get("references", ""),
         "subject": header_map.get("subject", "(No Subject)"),
         "date": header_map.get("date", ""),
         "snippet": message.get("snippet", ""),
@@ -206,3 +210,125 @@ def get_email_details(message_id):
     ).execute()
 
     return extract_email_details(message)
+
+
+def encode_email_message(message):
+    """Encode an email message for the Gmail API."""
+
+    return base64.urlsafe_b64encode(
+        message.as_bytes()
+    ).decode("utf-8")
+
+
+def create_gmail_draft(to, subject, body):
+    """Create a new Gmail draft. This function never sends an email."""
+
+    if not to or not to.strip():
+        raise ValueError("Recipient email address is required.")
+
+    if not subject or not subject.strip():
+        raise ValueError("Email subject is required.")
+
+    if not body or not body.strip():
+        raise ValueError("Email body cannot be empty.")
+
+    message = EmailMessage()
+    message["To"] = to.strip()
+    message["Subject"] = subject.strip()
+    message.set_content(body.strip())
+
+    raw_message = encode_email_message(message)
+
+    service = get_gmail_service()
+
+    result = service.users().drafts().create(
+        userId="me",
+        body={
+            "message": {
+                "raw": raw_message
+            }
+        }
+    ).execute()
+
+    return {
+        "success": True,
+        "draft_id": result.get("id"),
+        "message_id": result.get("message", {}).get("id"),
+        "recipient": to.strip(),
+        "subject": subject.strip(),
+        "status": "saved_as_draft",
+        "message": "Email saved to Gmail Drafts. It has not been sent."
+    }
+
+
+def create_reply_draft(original_message_id, body):
+    """Create a reply draft inside the original Gmail conversation."""
+
+    if not original_message_id:
+        raise ValueError("Original email message ID is required.")
+
+    if not body or not body.strip():
+        raise ValueError("Reply body cannot be empty.")
+
+    original = get_email_details(original_message_id)
+
+    recipient = original.get("reply_to") or original.get("sender")
+
+    if not recipient:
+        raise ValueError("Could not identify the original email sender.")
+
+    original_message_id_header = original.get("message_id_header")
+
+    if not original_message_id_header:
+        raise ValueError(
+            "Original email is missing its Message-ID header."
+        )
+
+    original_subject = original.get("subject", "(No Subject)")
+
+    if original_subject.lower().startswith("re:"):
+        reply_subject = original_subject
+    else:
+        reply_subject = f"Re: {original_subject}"
+
+    references = original.get("references", "").strip()
+
+    if references:
+        references = f"{references} {original_message_id_header}"
+    else:
+        references = original_message_id_header
+
+    message = EmailMessage()
+    message["To"] = recipient
+    message["Subject"] = reply_subject
+    message["In-Reply-To"] = original_message_id_header
+    message["References"] = references
+    message.set_content(body.strip())
+
+    raw_message = encode_email_message(message)
+
+    service = get_gmail_service()
+
+    result = service.users().drafts().create(
+        userId="me",
+        body={
+            "message": {
+                "raw": raw_message,
+                "threadId": original.get("thread_id")
+            }
+        }
+    ).execute()
+
+    return {
+        "success": True,
+        "draft_id": result.get("id"),
+        "message_id": result.get("message", {}).get("id"),
+        "recipient": recipient,
+        "subject": reply_subject,
+        "thread_id": original.get("thread_id"),
+        "status": "saved_as_draft",
+        "message": (
+            "Reply saved to the original Gmail conversation. "
+            "It has not been sent."
+        )
+    }
