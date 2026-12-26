@@ -1,0 +1,514 @@
+
+"use client";
+
+import { useEffect, useState, FormEvent } from "react";
+import {
+  Activity, ArrowDown, ArrowUp, Bot, CalendarDays, Check,
+  CheckCircle2, ChevronDown, Clock3, Command, FileText, Inbox,
+  LayoutDashboard, Loader2, Mail, MessageSquare, MoreHorizontal,
+  Plus, Send, Settings, ShieldCheck, Sparkles, X, Zap,
+} from "lucide-react";
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+type Message = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+type CalendarEvent = {
+  id: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  start_time?: string;
+  end_time?: string;
+};
+
+type EmailDraft = {
+  id: string;
+  subject?: string;
+  body?: string;
+  to_email?: string;
+  recipient?: string;
+};
+
+type ChatResponse = {
+  aura_response?: string;
+  pending_calendar_event?: CalendarEvent | null;
+  pending_draft?: EmailDraft | null;
+};
+
+export default function Home() {
+  const [conversationId, setConversationId] = useState("aura-web-session");
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      role: "assistant",
+      content:
+        "Hello! I'm AURA, your AI personal assistant. I can help you manage conversations, prepare emails, and work with your Google Calendar. What would you like to do today?",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [activeNav, setActiveNav] = useState("Chat");
+  const [pendingEvent, setPendingEvent] = useState<CalendarEvent | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<EmailDraft | null>(null);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("aura-conversation-id");
+    if (saved) {
+      setConversationId(saved);
+    } else {
+      const id = `aura-${crypto.randomUUID()}`;
+      localStorage.setItem("aura-conversation-id", id);
+      setConversationId(id);
+    }
+  }, []);
+
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = input.trim();
+
+    if (!message || loading) return;
+
+    setMessages((previous) => [
+      ...previous,
+      { role: "user", content: message },
+    ]);
+    setInput("");
+    setLoading(true);
+    setNotice("");
+
+    try {
+      const response = await fetch(`${API_BASE}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversation_id: conversationId,
+          message,
+        }),
+      });
+
+      const data: ChatResponse = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          (data as { detail?: string }).detail ||
+            "AURA could not process your request."
+        );
+      }
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: "assistant",
+          content: data.aura_response || "Your request has been processed.",
+        },
+      ]);
+
+      if (data.pending_calendar_event) {
+        setPendingEvent(data.pending_calendar_event);
+      }
+
+      if (data.pending_draft) {
+        setPendingDraft(data.pending_draft);
+      }
+    } catch (error) {
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: "assistant",
+          content:
+            error instanceof Error
+              ? `I couldn't connect to the backend: ${error.message}`
+              : "Something went wrong while connecting to AURA.",
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function processApproval(type: "calendar" | "email", id: string) {
+    const key = `${type}-${id}`;
+    setActionLoading(key);
+    setNotice("");
+
+    const endpoint =
+      type === "calendar"
+        ? `${API_BASE}/calendar/events/${id}/approve`
+        : `${API_BASE}/gmail/drafts/${id}/approve`;
+
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_key: conversationId }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Approval failed.");
+      }
+
+      if (type === "calendar") {
+        setPendingEvent(null);
+        setNotice("Calendar event created successfully.");
+      } else {
+        setPendingDraft(null);
+        setNotice("Email draft saved successfully.");
+      }
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "The action failed."
+      );
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function rejectApproval(type: "calendar" | "email", id: string) {
+    const key = `${type}-${id}`;
+    setActionLoading(key);
+    setNotice("");
+
+    const endpoint =
+      type === "calendar"
+        ? `${API_BASE}/calendar/events/${id}/reject`
+        : `${API_BASE}/gmail/drafts/${id}/reject`;
+
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_key: conversationId }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Rejection failed.");
+      }
+
+      if (type === "calendar") setPendingEvent(null);
+      else setPendingDraft(null);
+
+      setNotice("Request rejected successfully.");
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "The action failed."
+      );
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  function newChat() {
+    const id = `aura-${crypto.randomUUID()}`;
+    localStorage.setItem("aura-conversation-id", id);
+    setConversationId(id);
+    setMessages([
+      {
+        role: "assistant",
+        content:
+          "New conversation started. What can I help you accomplish?",
+      },
+    ]);
+    setPendingEvent(null);
+    setPendingDraft(null);
+    setNotice("");
+    setActiveNav("Chat");
+  }
+
+  const navItems = [
+    { name: "Overview", icon: LayoutDashboard },
+    { name: "Chat", icon: MessageSquare },
+    { name: "Calendar", icon: CalendarDays },
+    { name: "Email", icon: Mail },
+    { name: "Activity", icon: Activity },
+  ];
+
+  const isChat = activeNav === "Chat" || activeNav === "Overview";
+
+  return (
+    <main className="aura-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark"><Sparkles size={22} /></div>
+          <div>
+            <div className="brand-name">AURA<span>.</span></div>
+            <div className="brand-caption">PERSONAL AI WORKSPACE</div>
+          </div>
+        </div>
+
+        <button className="new-chat-button" onClick={newChat}>
+          <Plus size={17} /> <span>New conversation</span>
+          <span className="shortcut">⌘ K</span>
+        </button>
+
+        <div className="nav-label">WORKSPACE</div>
+        <nav className="navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.name}
+                className={`nav-item ${activeNav === item.name ? "active" : ""}`}
+                onClick={() => setActiveNav(item.name)}
+              >
+                <Icon size={18} strokeWidth={1.8} />
+                <span>{item.name}</span>
+                {item.name === "Chat" && <span className="nav-dot" />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="nav-label history-label">RECENT CONVERSATIONS</div>
+        <div className="history-item active-history">
+          <MessageSquare size={15} />
+          <span>Current conversation</span>
+        </div>
+        <div className="history-item">
+          <MessageSquare size={15} />
+          <span>Plan my day</span>
+        </div>
+        <div className="history-item">
+          <MessageSquare size={15} />
+          <span>Project assistance</span>
+        </div>
+
+        <div className="sidebar-bottom">
+          <div className="upgrade-card">
+            <div className="upgrade-icon"><Zap size={17} /></div>
+            <div>
+              <strong>Your workspace</strong>
+              <p>Built to help you do more.</p>
+            </div>
+          </div>
+          <button className="profile-row" onClick={() => setActiveNav("Settings")}>
+            <div className="avatar">P</div>
+            <div className="profile-info">
+              <strong>My Workspace</strong>
+              <span>Personal account</span>
+            </div>
+            <MoreHorizontal size={19} />
+          </button>
+        </div>
+      </aside>
+
+      <section className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <span className="breadcrumb-slash">/</span>
+            <strong>{activeNav}</strong>
+          </div>
+          <div className="topbar-right">
+            <div className="connection-status">
+              <span className="status-dot" /> AI workspace
+            </div>
+            <button className="icon-button" title="Settings" onClick={() => setActiveNav("Settings")}>
+              <Settings size={18} />
+            </button>
+            <div className="top-avatar">P</div>
+          </div>
+        </header>
+
+        <div className="workspace-content">
+          {isChat ? (
+            <div className="chat-column">
+              <div className="chat-heading">
+                <div>
+                  <div className="eyebrow"><span className="eyebrow-line" /> YOUR INTELLIGENT WORKSPACE</div>
+                  <h1>{activeNav === "Overview" ? "Welcome to AURA." : "How can I help you?"}</h1>
+                  <p>Your AI assistant for thinking, planning and getting things done.</p>
+                </div>
+                <button className="model-pill">
+                  <span className="model-spark"><Sparkles size={14} /></span>
+                  AURA AI <ChevronDown size={14} />
+                </button>
+              </div>
+
+              <div className="conversation">
+                {messages.map((message, index) => (
+                  <div className={`message-row ${message.role}`} key={index}>
+                    {message.role === "assistant" ? (
+                      <div className="message-avatar"><Sparkles size={17} /></div>
+                    ) : (
+                      <div className="user-message-avatar">P</div>
+                    )}
+                    <div className="message-content">
+                      <div className="message-author">
+                        {message.role === "assistant" ? "AURA" : "You"}
+                        {message.role === "assistant" && <span className="ai-tag">AI</span>}
+                      </div>
+                      <div className="message-text">{message.content}</div>
+                    </div>
+                  </div>
+                ))}
+                {loading && (
+                  <div className="message-row assistant">
+                    <div className="message-avatar"><Sparkles size={17} /></div>
+                    <div className="message-content">
+                      <div className="message-author">AURA <span className="ai-tag">AI</span></div>
+                      <div className="typing-indicator">
+                        <span /><span /><span />
+                        <small>Thinking...</small>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="composer-area">
+                <div className="suggestion-row">
+                  <button onClick={() => setInput("What is on my calendar?")}><CalendarDays size={14} /> Check my calendar</button>
+                  <button onClick={() => setInput("Help me draft an email.")}><Mail size={14} /> Draft an email</button>
+                  <button onClick={() => setInput("Help me plan my day.")}><Zap size={14} /> Plan my day</button>
+                </div>
+                <form className="composer" onSubmit={sendMessage}>
+                  <textarea
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                    placeholder="Message AURA... Ask anything or give it a task."
+                    rows={2}
+                  />
+                  <div className="composer-footer">
+                    <div className="composer-tools">
+                      <span className="secure-label"><ShieldCheck size={14} /> Private workspace</span>
+                    </div>
+                    <button className="send-button" type="submit" disabled={!input.trim() || loading}>
+                      {loading ? <Loader2 size={17} className="spin" /> : <Send size={17} />}
+                    </button>
+                  </div>
+                </form>
+                <div className="composer-disclaimer">AURA can make mistakes. Review important actions before approving them.</div>
+              </div>
+            </div>
+          ) : (
+            <div className="placeholder-page">
+              <div className="placeholder-icon"><Sparkles size={24} /></div>
+              <div className="eyebrow">AURA WORKSPACE</div>
+              <h1>{activeNav}</h1>
+              <p>This workspace is being connected to AURA&apos;s backend services. Your existing AI chat and approval workflows are available in Chat.</p>
+              <button className="primary-button" onClick={() => setActiveNav("Chat")}>Go to AI chat <ArrowUp size={16} /></button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <aside className="right-panel">
+        <div className="right-panel-header">
+          <div>
+            <div className="panel-eyebrow">YOUR WORKSPACE</div>
+            <h2>Activity center</h2>
+          </div>
+          <button className="icon-button"><MoreHorizontal size={19} /></button>
+        </div>
+
+        <div className="system-card">
+          <div className="system-card-top">
+            <div className="system-icon"><Bot size={20} /></div>
+            <span className="system-live"><span /> ACTIVE</span>
+          </div>
+          <h3>AURA is ready</h3>
+          <p>Your assistant is ready to help with your tasks and workflows.</p>
+          <div className="system-divider" />
+          <div className="system-meta"><span>AI engine</span><strong>Gemini</strong></div>
+          <div className="system-meta"><span>Workspace</span><strong>Personal</strong></div>
+        </div>
+
+        <div className="panel-section-heading">
+          <div><span className="section-icon"><Clock3 size={15} /></span> Pending approvals</div>
+          <span className="count-badge">{Number(!!pendingEvent) + Number(!!pendingDraft)}</span>
+        </div>
+
+        {pendingEvent && (
+          <div className="approval-card">
+            <div className="approval-top">
+              <span className="approval-type calendar-type"><CalendarDays size={14} /> CALENDAR</span>
+              <span className="pending-label">PENDING</span>
+            </div>
+            <h3>{pendingEvent.summary || "Calendar event"}</h3>
+            <p>{pendingEvent.description || "Calendar event preview awaiting your approval."}</p>
+            {pendingEvent.start_time && (
+              <div className="approval-detail">
+                <Clock3 size={14} />
+                {new Date(pendingEvent.start_time).toLocaleString()}
+              </div>
+            )}
+            {pendingEvent.location && <div className="approval-detail">{pendingEvent.location}</div>}
+            <div className="approval-actions">
+              <button disabled={!!actionLoading} onClick={() => rejectApproval("calendar", pendingEvent.id)} className="reject-button">
+                <X size={14} /> Reject
+              </button>
+              <button disabled={!!actionLoading} onClick={() => processApproval("calendar", pendingEvent.id)} className="approve-button">
+                {actionLoading === `calendar-${pendingEvent.id}` ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Approve
+              </button>
+            </div>
+          </div>
+        )}
+
+        {pendingDraft && (
+          <div className="approval-card">
+            <div className="approval-top">
+              <span className="approval-type email-type"><Mail size={14} /> EMAIL DRAFT</span>
+              <span className="pending-label">PENDING</span>
+            </div>
+            <h3>{pendingDraft.subject || "Email draft"}</h3>
+            <p>To: {pendingDraft.to_email || pendingDraft.recipient || "Recipient"}</p>
+            <div className="approval-preview">{pendingDraft.body || "Email preview awaiting your approval."}</div>
+            <div className="approval-actions">
+              <button disabled={!!actionLoading} onClick={() => rejectApproval("email", pendingDraft.id)} className="reject-button">
+                <X size={14} /> Reject
+              </button>
+              <button disabled={!!actionLoading} onClick={() => processApproval("email", pendingDraft.id)} className="approve-button">
+                {actionLoading === `email-${pendingDraft.id}` ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Approve
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!pendingEvent && !pendingDraft && (
+          <div className="empty-approvals">
+            <div className="empty-icon"><CheckCircle2 size={21} /></div>
+            <strong>All caught up</strong>
+            <p>New approval requests will appear here for your review.</p>
+          </div>
+        )}
+
+        {notice && <div className="notice-message"><CheckCircle2 size={15} /> {notice}</div>}
+
+        <div className="panel-section-heading integrations-heading">
+          <div><span className="section-icon"><Zap size={15} /></span> Connected services</div>
+        </div>
+        <div className="integration-row">
+          <div className="integration-icon google-icon"><CalendarDays size={17} /></div>
+          <div className="integration-info"><strong>Google Calendar</strong><span>Calendar workflow</span></div>
+          <span className="integration-indicator" />
+        </div>
+        <div className="integration-row">
+          <div className="integration-icon mail-icon"><Mail size={17} /></div>
+          <div className="integration-info"><strong>Gmail</strong><span>Email workflow</span></div>
+          <span className="integration-indicator" />
+        </div>
+
+        <div className="privacy-note">
+          <ShieldCheck size={16} />
+          <div><strong>You stay in control</strong><p>Sensitive actions require your approval.</p></div>
+        </div>
+      </aside>
+    </main>
+  );
+}
