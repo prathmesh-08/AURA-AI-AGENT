@@ -4,7 +4,11 @@ from google.genai import types
 from app.agent.state import AgentState
 from app.services.ai_service import generate_gemini_response
 from app.tools.registry import execute_tool
+
 from app.services.draft_service import create_pending_email_draft
+from app.services.calendar_event_service import (
+    create_pending_calendar_event,
+)
 
 
 def agent_node(state: AgentState) -> dict:
@@ -61,7 +65,7 @@ def agent_node(state: AgentState) -> dict:
 
 
 def tool_execution_node(state: AgentState) -> dict:
-    """Execute tools while enforcing approval-aware draft preparation."""
+    """Execute tools with approval-aware sensitive actions."""
 
     try:
         function_response_parts = []
@@ -92,6 +96,29 @@ def tool_execution_node(state: AgentState) -> dict:
                     f"Body:\n{result['body']}\n"
                     "Tell the user to review the preview and approve "
                     "it through the approval action."
+                )
+
+            elif tool_name == "prepare_calendar_event":
+                result = create_pending_calendar_event(
+                    conversation_key=state["conversation_key"],
+                    summary=arguments.get("summary", ""),
+                    start_time=arguments.get("start_time", ""),
+                    end_time=arguments.get("end_time", ""),
+                    description=arguments.get("description", ""),
+                    location=arguments.get("location", ""),
+                )
+
+                result_text = (
+                    "Calendar event preview prepared successfully. "
+                    "The event is pending user approval and has NOT "
+                    "been created in Google Calendar.\n"
+                    f"Approval event ID: {result['id']}\n"
+                    f"Title: {result['summary']}\n"
+                    f"Start: {result['start_time']}\n"
+                    f"End: {result['end_time']}\n"
+                    f"Location: {result.get('location') or 'Not specified'}\n"
+                    "Ask the user to review the preview and explicitly "
+                    "approve it before creating the Calendar event."
                 )
 
             else:

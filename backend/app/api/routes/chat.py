@@ -15,6 +15,10 @@ from app.services.draft_service import (
     get_latest_pending_email_draft,
 )
 
+from app.services.calendar_event_service import (
+    get_latest_pending_calendar_event,
+)
+
 
 router = APIRouter()
 
@@ -48,12 +52,17 @@ def chat(request: ChatRequest):
             conversation_id
         )
 
+        pending_calendar_event = (
+            get_latest_pending_calendar_event(conversation_id)
+        )
+
         return {
             "conversation_id": conversation_id,
             "user_message": message,
             "aura_response": answer,
             "history_messages": len(history),
             "pending_draft": pending_draft,
+            "pending_calendar_event": pending_calendar_event,
         }
 
     except Exception as error:

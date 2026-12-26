@@ -1,3 +1,4 @@
+
 from app.agent.graph import run_agent
 
 history = [
@@ -11,7 +12,9 @@ history = [
     }
 ]
 
-response = run_agent(history)
+conversation_key = "test_agent_conversation"
+
+response = run_agent(history, conversation_key)
 
 print("\nAURA AGENT RESPONSE:")
 print(response)

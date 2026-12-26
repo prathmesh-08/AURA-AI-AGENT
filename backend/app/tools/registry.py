@@ -8,16 +8,23 @@ from app.services.gmail_service import (
     get_email_details,
 )
 
+from app.services.calendar_service import (
+    get_upcoming_events,
+)
 
-# Only read-only Gmail tools and safe utility tools
-# are available to Gemini through this registry.
-# Gmail draft creation is deliberately excluded.
+
+# Central registry for tools available to AURA.
+# Only safe read-only tools are exposed to Gemini.
+# Sensitive actions such as Gmail drafts and Calendar event
+# creation are handled separately by approval-aware workflows.
+
 TOOL_REGISTRY = {
     "calculator": calculator,
     "text_analyzer": text_analyzer,
     "get_latest_emails": get_latest_emails,
     "search_emails": search_emails,
     "get_email_details": get_email_details,
+    "get_upcoming_events": get_upcoming_events,
 }
 
 
@@ -37,4 +44,5 @@ def execute_tool(tool_name: str, arguments: dict):
             f"TOOL ERROR [{tool_name}]: "
             f"{type(error).__name__}: {error}"
         )
+
         return f"Tool execution failed: {type(error).__name__}"
