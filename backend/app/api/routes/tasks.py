@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.task import TaskCreate, TaskUpdate
 from app.services.task_service import (
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"])
 def get_tasks(
     conversation_key: str = Query(min_length=1, max_length=100),
     status: str | None = Query(default=None),
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     if status and status not in {
         "pending", "in_progress", "completed"
@@ -32,7 +34,10 @@ def get_tasks(
 
 
 @router.post("")
-def add_task(request: TaskCreate):
+def add_task(
+    request: TaskCreate,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
+):
     try:
         task = create_task(
             conversation_key=request.conversation_key.strip(),
@@ -54,6 +59,7 @@ def edit_task(
     task_id: str,
     request: TaskUpdate,
     conversation_key: str = Query(min_length=1, max_length=100),
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     try:
         task = update_task(
@@ -79,6 +85,7 @@ def edit_task(
 def mark_task_complete(
     task_id: str,
     conversation_key: str = Query(min_length=1, max_length=100),
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     try:
         task = complete_task(task_id, conversation_key)
@@ -98,6 +105,7 @@ def mark_task_complete(
 def remove_task(
     task_id: str,
     conversation_key: str = Query(min_length=1, max_length=100),
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     try:
         task = delete_task(task_id, conversation_key)

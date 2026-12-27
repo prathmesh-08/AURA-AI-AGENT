@@ -1,5 +1,6 @@
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.calendar_event import (
     CalendarEventApprovalRequest,
@@ -29,6 +30,7 @@ router = APIRouter(
 @router.get("")
 def list_upcoming_calendar_events(
     max_results: int = Query(default=20, ge=1, le=50),
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     """Return upcoming events from the connected Google Calendar."""
 
@@ -52,6 +54,7 @@ def list_upcoming_calendar_events(
 def approve_calendar_event(
     event_id: str,
     request: CalendarEventApprovalRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     """Create a Google Calendar event after explicit approval."""
 
@@ -145,6 +148,7 @@ def approve_calendar_event(
 def reject_calendar_event(
     event_id: str,
     request: CalendarEventRejectionRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     """Reject a pending event without creating it."""
 

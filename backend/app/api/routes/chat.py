@@ -1,5 +1,6 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.chat import ChatRequest, ClearChatRequest
 from app.agent.graph import run_agent
@@ -24,7 +25,10 @@ router = APIRouter()
 
 
 @router.post("/chat")
-def chat(request: ChatRequest):
+def chat(
+    request: ChatRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
+):
 
     conversation_id = request.conversation_id.strip()
     message = request.message.strip()
@@ -79,7 +83,10 @@ def chat(request: ChatRequest):
 
 
 @router.post("/chat/clear")
-def clear_chat(request: ClearChatRequest):
+def clear_chat(
+    request: ClearChatRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
+):
 
     conversation_id = request.conversation_id.strip()
 

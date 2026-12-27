@@ -15,6 +15,17 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 # Supabase configuration
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET")
+SUPABASE_JWT_AUDIENCE = os.getenv(
+    "SUPABASE_JWT_AUDIENCE",
+    "authenticated",
+)
+SUPABASE_JWKS_URL = os.getenv("SUPABASE_JWKS_URL")
+
+if SUPABASE_URL and not SUPABASE_JWKS_URL:
+    SUPABASE_JWKS_URL = (
+        f"{SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json"
+    )
 
 # Conversation configuration
 MAX_HISTORY_MESSAGES = 20

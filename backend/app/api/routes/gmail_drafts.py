@@ -1,5 +1,6 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.email_draft import (
     EmailDraftApprovalRequest,
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/gmail/drafts", tags=["Gmail Drafts"])
 def approve_email_draft(
     draft_id: str,
     request: EmailDraftApprovalRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     """Save a pending email to Gmail only after explicit approval."""
 
@@ -131,6 +133,7 @@ def approve_email_draft(
 def reject_email_draft(
     draft_id: str,
     request: EmailDraftRejectionRequest,
+    user: AuthenticatedUser = Depends(get_authenticated_user),
 ):
     """Reject a pending email draft."""
 

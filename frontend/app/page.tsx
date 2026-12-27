@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState, FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity, ArrowUp, Bot, CalendarDays, Check, CheckCircle2,
   Clock3, LayoutDashboard, Loader2, Mail, MessageSquare,
   MoreHorizontal, Plus, Send, Settings, ShieldCheck, Sparkles,
   Trash2, X, Zap, ListTodo, RefreshCw, CalendarClock,
 } from "lucide-react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -61,10 +63,21 @@ type ChatResponse = {
 };
 
 async function apiRequest(path: string, options: RequestInit = {}) {
+  const supabase = createSupabaseBrowserClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    window.location.replace("/login");
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
       ...(options.headers || {}),
     },
   });
@@ -72,16 +85,42 @@ async function apiRequest(path: string, options: RequestInit = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    if (response.status === 401) {
+      await supabase.auth.signOut();
+      window.location.replace("/login");
+    }
     throw new Error(data.detail || data.message || "Request failed.");
   }
 
   return data;
 }
 
-function getList(data: any, keys: string[]): any[] {
-  if (Array.isArray(data)) return data;
+async function getAccessToken(): Promise<string> {
+  const supabase = createSupabaseBrowserClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    await supabase.auth.signOut();
+    window.location.replace("/login");
+    throw new Error("Your session has expired.");
+  }
+
+  return session.access_token;
+}
+
+function getList<T>(data: unknown, keys: string[]): T[] {
+  if (Array.isArray(data)) return data as T[];
   for (const key of keys) {
-    if (Array.isArray(data?.[key])) return data[key];
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      key in data &&
+      Array.isArray((data as Record<string, unknown>)[key])
+    ) {
+      return (data as Record<string, unknown[]>)[key] as T[];
+    }
   }
   return [];
 }
@@ -106,6 +145,7 @@ function eventEnd(event: CalendarEvent) {
 }
 
 export default function Home() {
+  const router = useRouter();
   const [conversationId, setConversationId] = useState("aura-web-session");
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -142,23 +182,71 @@ export default function Home() {
     }
   }, []);
 
+  useEffect(() => {
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((event, session) => {
+        if (
+          event === "SIGNED_OUT" ||
+          (event === "TOKEN_REFRESHED" && !session)
+        ) {
+          router.replace("/login");
+        }
+      });
+
+      supabase.auth.getSession().then(({ data: sessionData }) => {
+        if (!sessionData.session) {
+          router.replace("/login");
+        }
+      });
+
+      return () => subscription.unsubscribe();
+    } catch {
+      router.replace(
+        "/login?error=auth_not_configured"
+      );
+      return;
+    }
+  }, [router]);
+
+  async function logout() {
+    try {
+      const supabase = createSupabaseBrowserClient();
+      await supabase.auth.signOut();
+    } finally {
+      router.replace("/login");
+      router.refresh();
+    }
+  }
+
   async function loadTasks() {
     const data = await apiRequest(
       `/tasks?conversation_key=${encodeURIComponent(conversationId)}`
     );
-    setTasks(getList(data, ["tasks", "data", "items"]));
+    setTasks(
+      getList<AuraTask>(data, ["tasks", "data", "items"])
+    );
   }
 
   async function loadCalendar() {
     const data = await apiRequest("/calendar/events?max_results=20");
-    setCalendarEvents(getList(data, ["events", "items", "data"]));
+    setCalendarEvents(
+      getList<CalendarEvent>(data, ["events", "items", "data"])
+    );
   }
 
   async function loadActivity() {
     const data = await apiRequest(
       `/activity?conversation_key=${encodeURIComponent(conversationId)}&limit=50`
     );
-    setActivities(getList(data, ["activity", "activities", "logs", "items", "data"]));
+    setActivities(
+      getList<ActivityItem>(
+        data,
+        ["activity", "activities", "logs", "items", "data"]
+      )
+    );
   }
 
   async function refreshCurrentPage() {
@@ -248,9 +336,13 @@ export default function Home() {
         : `${API_BASE}/gmail/drafts/${id}/approve`;
 
     try {
+      const accessToken = await getAccessToken();
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
       const data = await response.json();
@@ -282,9 +374,13 @@ export default function Home() {
         : `${API_BASE}/gmail/drafts/${id}/reject`;
 
     try {
+      const accessToken = await getAccessToken();
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
       const data = await response.json();
@@ -597,19 +693,19 @@ export default function Home() {
                 item.activity_type ||
                 "Workspace activity";
               const date = item.created_at || item.timestamp;
+                const detailText =
+                  typeof item.details === "string"
+                    ? item.details
+                    : item.details
+                      ? JSON.stringify(item.details)
+                      : "";
               return (
                 <div className="activity-card" key={item.id || index}>
                   <div className="activity-icon"><CheckCircle2 size={17} /></div>
                   <div className="activity-content">
                     <strong>{String(description).replaceAll("_", " ")}</strong>
                     {item.entity_type && <span>{item.entity_type}</span>}
-                    {item.details && (
-                      <p>
-                        {typeof item.details === "string"
-                          ? item.details
-                          : JSON.stringify(item.details)}
-                      </p>
-                    )}
+                    {detailText && <p>{detailText}</p>}
                     {date && <small>{formatDate(date)}</small>}
                   </div>
                 </div>
@@ -668,7 +764,7 @@ export default function Home() {
             <div className="upgrade-icon"><Zap size={17} /></div>
             <div><strong>Your workspace</strong><p>Built to help you do more.</p></div>
           </div>
-          <button className="profile-row" onClick={() => setActiveNav("Settings")}>
+          <button className="profile-row" onClick={logout}>
             <div className="avatar">P</div>
             <div className="profile-info"><strong>My Workspace</strong><span>Personal account</span></div>
             <MoreHorizontal size={19} />
