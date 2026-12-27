@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.schemas.calendar_event import (
     CalendarEventApprovalRequest,
@@ -14,13 +14,38 @@ from app.services.calendar_event_service import (
     reject_pending_calendar_event,
 )
 
-from app.services.calendar_service import create_calendar_event
+from app.services.calendar_service import (
+    create_calendar_event,
+    get_upcoming_events,
+)
 
 
 router = APIRouter(
     prefix="/calendar/events",
     tags=["Calendar Events"],
 )
+
+
+@router.get("")
+def list_upcoming_calendar_events(
+    max_results: int = Query(default=20, ge=1, le=50),
+):
+    """Return upcoming events from the connected Google Calendar."""
+
+    try:
+        events = get_upcoming_events(max_results=max_results)
+        return {
+            "events": events,
+            "count": len(events),
+        }
+    except Exception as error:
+        print(
+            f"CALENDAR FETCH ERROR: {type(error).__name__}: {error}"
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Could not fetch Google Calendar events.",
+        ) from error
 
 
 @router.post("/{event_id}/approve")

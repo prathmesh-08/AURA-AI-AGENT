@@ -1,10 +1,11 @@
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.chat import router as chat_router
 from app.api.routes.gmail_drafts import router as gmail_drafts_router
 from app.api.routes.calendar_events import router as calendar_events_router
+from app.api.routes.tasks import router as tasks_router
+from app.api.routes.activity import router as activity_router
 
 
 app = FastAPI(
@@ -13,7 +14,6 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Allow the Next.js frontend to communicate with FastAPI.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -25,10 +25,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register API routers
 app.include_router(chat_router)
 app.include_router(gmail_drafts_router)
 app.include_router(calendar_events_router)
+app.include_router(tasks_router)
+app.include_router(activity_router)
 
 
 @app.get("/")
@@ -41,6 +42,4 @@ def home():
 
 @app.get("/health")
 def health():
-    return {
-        "status": "healthy"
-    }
+    return {"status": "healthy"}

@@ -14,7 +14,6 @@ from app.services.calendar_event_service import (
     create_pending_calendar_event,
 )
 
-
 EMAIL_PATTERN = re.compile(
     r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 )
@@ -26,6 +25,12 @@ PLACEHOLDER_DOMAINS = {
     "invalid.com",
 }
 
+TASK_TOOLS = {
+    "create_task",
+    "list_tasks",
+    "complete_task",
+    "delete_task",
+}
 
 def get_latest_user_message(contents: list) -> str:
     """Find the latest actual user text message."""
@@ -44,7 +49,6 @@ def get_latest_user_message(contents: list) -> str:
                 return message_text.strip()
 
     return ""
-
 
 def is_self_recipient_request(message: str, recipient: str) -> bool:
     """Detect requests to email the connected user's own account."""
@@ -77,7 +81,6 @@ def is_self_recipient_request(message: str, recipient: str) -> bool:
         phrase in message for phrase in self_phrases
     )
 
-
 def resolve_email_recipient(
     recipient: str,
     user_message: str,
@@ -88,6 +91,7 @@ def resolve_email_recipient(
 
     if is_self_recipient_request(user_message, recipient):
         profile = get_gmail_profile()
+
         actual_email = (
             profile.get("email_address") or ""
         ).strip()
@@ -121,9 +125,8 @@ def resolve_email_recipient(
 
     return recipient
 
-
 def build_verified_email_response(tool_results: list) -> str | None:
-    """Build the final response using the verified backend recipient."""
+    """Build final response using the verified backend recipient."""
 
     for item in reversed(tool_results):
         if item.get("tool") != "prepare_email_draft":
@@ -163,7 +166,6 @@ def build_verified_email_response(tool_results: list) -> str | None:
 
     return None
 
-
 def agent_node(state: AgentState) -> dict:
     """Generate a response or select tools using Gemini."""
 
@@ -174,12 +176,12 @@ def agent_node(state: AgentState) -> dict:
         updated_contents.append(result["model_content"])
 
         tool_calls = result["tool_calls"]
+
         current_steps = state.get("steps", 0)
         new_steps = current_steps + (1 if tool_calls else 0)
 
         response = result["response"]
 
-        # Use the verified backend recipient for self-email requests.
         latest_user_message = get_latest_user_message(
             state.get("contents", [])
         )
@@ -231,7 +233,6 @@ def agent_node(state: AgentState) -> dict:
             "execution_trace": trace,
         }
 
-
 def tool_execution_node(state: AgentState) -> dict:
     """Execute tools with approval-aware sensitive actions."""
 
@@ -245,7 +246,7 @@ def tool_execution_node(state: AgentState) -> dict:
 
         for tool_call in state.get("tool_calls", []):
             tool_name = tool_call["name"]
-            arguments = tool_call["arguments"]
+            arguments = dict(tool_call["arguments"])
 
             if tool_name == "prepare_email_draft":
 
@@ -287,6 +288,7 @@ def tool_execution_node(state: AgentState) -> dict:
                     )
 
             elif tool_name == "prepare_calendar_event":
+
                 result = create_pending_calendar_event(
                     conversation_key=state["conversation_key"],
                     summary=arguments.get("summary", ""),
@@ -310,7 +312,13 @@ def tool_execution_node(state: AgentState) -> dict:
                 )
 
             else:
+                if tool_name in TASK_TOOLS:
+                    arguments["conversation_key"] = state[
+                        "conversation_key"
+                    ]
+
                 result = execute_tool(tool_name, arguments)
+
                 result_text = str(result)
 
             new_results.append({
@@ -337,7 +345,9 @@ def tool_execution_node(state: AgentState) -> dict:
 
         trace = state.get("execution_trace", []) + [{
             "event": "tool_execution",
-            "tools": [item["tool"] for item in new_results],
+            "tools": [
+                item["tool"] for item in new_results
+            ],
             "status": "success",
         }]
 
@@ -369,7 +379,6 @@ def tool_execution_node(state: AgentState) -> dict:
             "status": "failed",
             "execution_trace": trace,
         }
-
 
 def fallback_node(state: AgentState) -> dict:
     """Handle workflow failures and execution limits."""

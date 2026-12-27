@@ -1,21 +1,17 @@
-
 "use client";
 
 import { useEffect, useState, FormEvent } from "react";
 import {
-  Activity, ArrowDown, ArrowUp, Bot, CalendarDays, Check,
-  CheckCircle2, ChevronDown, Clock3, Command, FileText, Inbox,
-  LayoutDashboard, Loader2, Mail, MessageSquare, MoreHorizontal,
-  Plus, Send, Settings, ShieldCheck, Sparkles, X, Zap,
+  Activity, ArrowUp, Bot, CalendarDays, Check, CheckCircle2,
+  Clock3, LayoutDashboard, Loader2, Mail, MessageSquare,
+  MoreHorizontal, Plus, Send, Settings, ShieldCheck, Sparkles,
+  Trash2, X, Zap, ListTodo, RefreshCw, CalendarClock,
 } from "lucide-react";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
-type Message = {
-  role: "user" | "assistant";
-  content: string;
-};
+type Message = { role: "user" | "assistant"; content: string };
 
 type CalendarEvent = {
   id: string;
@@ -24,6 +20,8 @@ type CalendarEvent = {
   location?: string;
   start_time?: string;
   end_time?: string;
+  start?: { dateTime?: string; date?: string };
+  end?: { dateTime?: string; date?: string };
 };
 
 type EmailDraft = {
@@ -34,11 +32,78 @@ type EmailDraft = {
   recipient?: string;
 };
 
+type AuraTask = {
+  id: string;
+  title: string;
+  description?: string;
+  priority?: string;
+  status?: string;
+  due_date?: string | null;
+  created_at?: string;
+};
+
+type ActivityItem = {
+  id?: string;
+  action?: string;
+  activity_type?: string;
+  entity_type?: string;
+  description?: string;
+  details?: unknown;
+  created_at?: string;
+  timestamp?: string;
+};
+
 type ChatResponse = {
   aura_response?: string;
   pending_calendar_event?: CalendarEvent | null;
   pending_draft?: EmailDraft | null;
+  detail?: string;
 };
+
+async function apiRequest(path: string, options: RequestInit = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.detail || data.message || "Request failed.");
+  }
+
+  return data;
+}
+
+function getList(data: any, keys: string[]): any[] {
+  if (Array.isArray(data)) return data;
+  for (const key of keys) {
+    if (Array.isArray(data?.[key])) return data[key];
+  }
+  return [];
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return "No date set";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString([], {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+}
+
+function eventStart(event: CalendarEvent) {
+  return event.start_time || event.start?.dateTime || event.start?.date;
+}
+
+function eventEnd(event: CalendarEvent) {
+  return event.end_time || event.end?.dateTime || event.end?.date;
+}
 
 export default function Home() {
   const [conversationId, setConversationId] = useState("aura-web-session");
@@ -46,7 +111,7 @@ export default function Home() {
     {
       role: "assistant",
       content:
-        "Hello! I'm AURA, your AI personal assistant. I can help you manage conversations, prepare emails, and work with your Google Calendar. What would you like to do today?",
+        "Hello! I'm AURA, your AI personal assistant. I can help you manage tasks, prepare emails, and work with your Google Calendar. What would you like to do today?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -56,6 +121,15 @@ export default function Home() {
   const [pendingDraft, setPendingDraft] = useState<EmailDraft | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+
+  const [tasks, setTasks] = useState<AuraTask[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskPriority, setTaskPriority] = useState("medium");
+  const [taskDueDate, setTaskDueDate] = useState("");
 
   useEffect(() => {
     const saved = localStorage.getItem("aura-conversation-id");
@@ -68,38 +142,70 @@ export default function Home() {
     }
   }, []);
 
+  async function loadTasks() {
+    const data = await apiRequest(
+      `/tasks?conversation_key=${encodeURIComponent(conversationId)}`
+    );
+    setTasks(getList(data, ["tasks", "data", "items"]));
+  }
+
+  async function loadCalendar() {
+    const data = await apiRequest("/calendar/events?max_results=20");
+    setCalendarEvents(getList(data, ["events", "items", "data"]));
+  }
+
+  async function loadActivity() {
+    const data = await apiRequest(
+      `/activity?conversation_key=${encodeURIComponent(conversationId)}&limit=50`
+    );
+    setActivities(getList(data, ["activity", "activities", "logs", "items", "data"]));
+  }
+
+  async function refreshCurrentPage() {
+    if (!conversationId) return;
+    setDataLoading(true);
+    setNotice("");
+
+    try {
+      if (activeNav === "Tasks") await loadTasks();
+      if (activeNav === "Calendar") await loadCalendar();
+      if (activeNav === "Activity") await loadActivity();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to load data.");
+    } finally {
+      setDataLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (
+      conversationId &&
+      ["Tasks", "Calendar", "Activity"].includes(activeNav)
+    ) {
+      refreshCurrentPage();
+    }
+    // Data is refreshed when the user opens one of these workspace sections.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNav, conversationId]);
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const message = input.trim();
-
     if (!message || loading) return;
 
-    setMessages((previous) => [
-      ...previous,
-      { role: "user", content: message },
-    ]);
+    setMessages((previous) => [...previous, { role: "user", content: message }]);
     setInput("");
     setLoading(true);
     setNotice("");
 
     try {
-      const response = await fetch(`${API_BASE}/chat`, {
+      const data: ChatResponse = await apiRequest("/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           conversation_id: conversationId,
           message,
         }),
       });
-
-      const data: ChatResponse = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          (data as { detail?: string }).detail ||
-            "AURA could not process your request."
-        );
-      }
 
       setMessages((previous) => [
         ...previous,
@@ -112,7 +218,6 @@ export default function Home() {
       if (data.pending_calendar_event) {
         setPendingEvent(data.pending_calendar_event);
       }
-
       if (data.pending_draft) {
         setPendingDraft(data.pending_draft);
       }
@@ -148,12 +253,9 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
-
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.detail || "Approval failed.");
-      }
+      if (!response.ok) throw new Error(data.detail || "Approval failed.");
 
       if (type === "calendar") {
         setPendingEvent(null);
@@ -163,9 +265,7 @@ export default function Home() {
         setNotice("Email draft saved successfully.");
       }
     } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "The action failed."
-      );
+      setNotice(error instanceof Error ? error.message : "The action failed.");
     } finally {
       setActionLoading(null);
     }
@@ -187,21 +287,86 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
-
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.detail || "Rejection failed.");
-      }
+      if (!response.ok) throw new Error(data.detail || "Rejection failed.");
 
       if (type === "calendar") setPendingEvent(null);
       else setPendingDraft(null);
 
       setNotice("Request rejected successfully.");
     } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "The action failed."
+      setNotice(error instanceof Error ? error.message : "The action failed.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function createTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!taskTitle.trim()) return;
+
+    setActionLoading("create-task");
+    setNotice("");
+
+    try {
+      await apiRequest("/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          conversation_key: conversationId,
+          title: taskTitle.trim(),
+          description: taskDescription.trim(),
+          priority: taskPriority,
+          due_date: taskDueDate || null,
+        }),
+      });
+
+      setTaskTitle("");
+      setTaskDescription("");
+      setTaskPriority("medium");
+      setTaskDueDate("");
+      await loadTasks();
+      setNotice("Task created successfully.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not create task.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function completeTask(taskId: string) {
+    setActionLoading(`complete-${taskId}`);
+    setNotice("");
+
+    try {
+      await apiRequest(
+        `/tasks/${taskId}/complete?conversation_key=${encodeURIComponent(conversationId)}`,
+        { method: "POST" }
       );
+      await loadTasks();
+      setNotice("Task marked as completed.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not complete task.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function deleteTask(taskId: string) {
+    if (!window.confirm("Are you sure you want to delete this task?")) return;
+
+    setActionLoading(`delete-${taskId}`);
+    setNotice("");
+
+    try {
+      await apiRequest(
+        `/tasks/${taskId}?conversation_key=${encodeURIComponent(conversationId)}`,
+        { method: "DELETE" }
+      );
+      await loadTasks();
+      setNotice("Task deleted successfully.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not delete task.");
     } finally {
       setActionLoading(null);
     }
@@ -214,8 +379,7 @@ export default function Home() {
     setMessages([
       {
         role: "assistant",
-        content:
-          "New conversation started. What can I help you accomplish?",
+        content: "New conversation started. What can I help you accomplish?",
       },
     ]);
     setPendingEvent(null);
@@ -227,12 +391,235 @@ export default function Home() {
   const navItems = [
     { name: "Overview", icon: LayoutDashboard },
     { name: "Chat", icon: MessageSquare },
+    { name: "Tasks", icon: ListTodo },
     { name: "Calendar", icon: CalendarDays },
     { name: "Email", icon: Mail },
     { name: "Activity", icon: Activity },
   ];
 
   const isChat = activeNav === "Chat" || activeNav === "Overview";
+  const pendingCount = Number(!!pendingEvent) + Number(!!pendingDraft);
+
+  function renderTaskPage() {
+    return (
+      <div className="data-page">
+        <div className="page-heading-row">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-line" /> WORK MANAGEMENT</div>
+            <h1>My Tasks</h1>
+            <p>Organize your work and track what needs to get done.</p>
+          </div>
+          <button className="refresh-button" onClick={refreshCurrentPage} disabled={dataLoading}>
+            <RefreshCw size={15} className={dataLoading ? "spin" : ""} /> Refresh
+          </button>
+        </div>
+
+        <form className="task-create-card" onSubmit={createTask}>
+          <div className="section-title"><Plus size={17} /> Create a new task</div>
+          <input
+            className="data-input"
+            value={taskTitle}
+            onChange={(e) => setTaskTitle(e.target.value)}
+            placeholder="Task title"
+            required
+          />
+          <textarea
+            className="data-input data-textarea"
+            value={taskDescription}
+            onChange={(e) => setTaskDescription(e.target.value)}
+            placeholder="Description (optional)"
+            rows={2}
+          />
+          <div className="task-form-row">
+            <select
+              className="data-input"
+              value={taskPriority}
+              onChange={(e) => setTaskPriority(e.target.value)}
+            >
+              <option value="low">Low priority</option>
+              <option value="medium">Medium priority</option>
+              <option value="high">High priority</option>
+            </select>
+            <input
+              className="data-input"
+              type="date"
+              value={taskDueDate}
+              onChange={(e) => setTaskDueDate(e.target.value)}
+              aria-label="Due date"
+            />
+            <button className="primary-button" type="submit" disabled={!taskTitle.trim() || actionLoading === "create-task"}>
+              {actionLoading === "create-task" ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
+              Add task
+            </button>
+          </div>
+        </form>
+
+        <div className="task-summary">
+          <div><strong>{tasks.length}</strong><span>Total tasks</span></div>
+          <div><strong>{tasks.filter((t) => t.status === "completed").length}</strong><span>Completed</span></div>
+          <div><strong>{tasks.filter((t) => t.status !== "completed").length}</strong><span>Pending</span></div>
+        </div>
+
+        <div className="data-section-heading">
+          <h2>Your task list</h2>
+          <span>{tasks.length} items</span>
+        </div>
+
+        {dataLoading ? (
+          <div className="data-empty"><Loader2 className="spin" size={22} /> Loading tasks...</div>
+        ) : tasks.length === 0 ? (
+          <div className="data-empty">
+            <ListTodo size={28} />
+            <strong>No tasks yet</strong>
+            <span>Create a task above or ask AURA in Chat.</span>
+          </div>
+        ) : (
+          <div className="task-list">
+            {tasks.map((task) => (
+              <div className="task-card" key={task.id}>
+                <div className="task-main">
+                  <div className={`task-status-icon ${task.status === "completed" ? "completed" : ""}`}>
+                    {task.status === "completed" ? <Check size={16} /> : <Clock3 size={16} />}
+                  </div>
+                  <div className="task-content">
+                    <h3 className={task.status === "completed" ? "task-done" : ""}>{task.title}</h3>
+                    {task.description && <p>{task.description}</p>}
+                    <div className="task-meta">
+                      <span className={`priority-tag priority-${(task.priority || "medium").toLowerCase()}`}>
+                        {(task.priority || "medium").toUpperCase()}
+                      </span>
+                      <span className="status-tag">{task.status || "pending"}</span>
+                      {task.due_date && <span><CalendarClock size={12} /> {formatDate(task.due_date)}</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="task-actions">
+                  {task.status !== "completed" && (
+                    <button
+                      className="small-action complete-action"
+                      title="Mark complete"
+                      disabled={!!actionLoading}
+                      onClick={() => completeTask(task.id)}
+                    >
+                      {actionLoading === `complete-${task.id}` ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+                    </button>
+                  )}
+                  <button
+                    className="small-action delete-action"
+                    title="Delete task"
+                    disabled={!!actionLoading}
+                    onClick={() => deleteTask(task.id)}
+                  >
+                    {actionLoading === `delete-${task.id}` ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderCalendarPage() {
+    return (
+      <div className="data-page">
+        <div className="page-heading-row">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-line" /> YOUR SCHEDULE</div>
+            <h1>Google Calendar</h1>
+            <p>Your upcoming events, gathered in one place.</p>
+          </div>
+          <button className="refresh-button" onClick={refreshCurrentPage} disabled={dataLoading}>
+            <RefreshCw size={15} className={dataLoading ? "spin" : ""} /> Refresh
+          </button>
+        </div>
+
+        {dataLoading ? (
+          <div className="data-empty"><Loader2 className="spin" size={22} /> Loading calendar...</div>
+        ) : calendarEvents.length === 0 ? (
+          <div className="data-empty">
+            <CalendarDays size={28} />
+            <strong>No upcoming events found</strong>
+            <span>Your Google Calendar events will appear here.</span>
+          </div>
+        ) : (
+          <div className="calendar-list">
+            {calendarEvents.map((event, index) => (
+              <div className="calendar-card" key={event.id || index}>
+                <div className="calendar-date-icon"><CalendarDays size={19} /></div>
+                <div className="calendar-card-content">
+                  <h3>{event.summary || "Untitled event"}</h3>
+                  <div className="calendar-time">
+                    <Clock3 size={13} />
+                    {formatDate(eventStart(event))}
+                    {eventEnd(event) && ` – ${formatDate(eventEnd(event))}`}
+                  </div>
+                  {event.location && <p>{event.location}</p>}
+                  {event.description && <p>{event.description}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderActivityPage() {
+    return (
+      <div className="data-page">
+        <div className="page-heading-row">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE HISTORY</div>
+            <h1>Activity history</h1>
+            <p>Review the actions AURA has performed in this conversation.</p>
+          </div>
+          <button className="refresh-button" onClick={refreshCurrentPage} disabled={dataLoading}>
+            <RefreshCw size={15} className={dataLoading ? "spin" : ""} /> Refresh
+          </button>
+        </div>
+
+        {dataLoading ? (
+          <div className="data-empty"><Loader2 className="spin" size={22} /> Loading activity...</div>
+        ) : activities.length === 0 ? (
+          <div className="data-empty">
+            <Activity size={28} />
+            <strong>No activity recorded yet</strong>
+            <span>Task and workflow activity will appear here.</span>
+          </div>
+        ) : (
+          <div className="activity-list">
+            {activities.map((item, index) => {
+              const description =
+                item.description ||
+                item.action ||
+                item.activity_type ||
+                "Workspace activity";
+              const date = item.created_at || item.timestamp;
+              return (
+                <div className="activity-card" key={item.id || index}>
+                  <div className="activity-icon"><CheckCircle2 size={17} /></div>
+                  <div className="activity-content">
+                    <strong>{String(description).replaceAll("_", " ")}</strong>
+                    {item.entity_type && <span>{item.entity_type}</span>}
+                    {item.details && (
+                      <p>
+                        {typeof item.details === "string"
+                          ? item.details
+                          : JSON.stringify(item.details)}
+                      </p>
+                    )}
+                    {date && <small>{formatDate(date)}</small>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <main className="aura-shell">
@@ -247,7 +634,7 @@ export default function Home() {
 
         <button className="new-chat-button" onClick={newChat}>
           <Plus size={17} /> <span>New conversation</span>
-          <span className="shortcut">⌘ K</span>
+          <span className="shortcut">Ctrl K</span>
         </button>
 
         <div className="nav-label">WORKSPACE</div>
@@ -258,7 +645,10 @@ export default function Home() {
               <button
                 key={item.name}
                 className={`nav-item ${activeNav === item.name ? "active" : ""}`}
-                onClick={() => setActiveNav(item.name)}
+                onClick={() => {
+                  setActiveNav(item.name);
+                  setNotice("");
+                }}
               >
                 <Icon size={18} strokeWidth={1.8} />
                 <span>{item.name}</span>
@@ -269,33 +659,18 @@ export default function Home() {
         </nav>
 
         <div className="nav-label history-label">RECENT CONVERSATIONS</div>
-        <div className="history-item active-history">
-          <MessageSquare size={15} />
-          <span>Current conversation</span>
-        </div>
-        <div className="history-item">
-          <MessageSquare size={15} />
-          <span>Plan my day</span>
-        </div>
-        <div className="history-item">
-          <MessageSquare size={15} />
-          <span>Project assistance</span>
-        </div>
+        <div className="history-item active-history"><MessageSquare size={15} /><span>Current conversation</span></div>
+        <div className="history-item"><MessageSquare size={15} /><span>Plan my day</span></div>
+        <div className="history-item"><MessageSquare size={15} /><span>Project assistance</span></div>
 
         <div className="sidebar-bottom">
           <div className="upgrade-card">
             <div className="upgrade-icon"><Zap size={17} /></div>
-            <div>
-              <strong>Your workspace</strong>
-              <p>Built to help you do more.</p>
-            </div>
+            <div><strong>Your workspace</strong><p>Built to help you do more.</p></div>
           </div>
           <button className="profile-row" onClick={() => setActiveNav("Settings")}>
             <div className="avatar">P</div>
-            <div className="profile-info">
-              <strong>My Workspace</strong>
-              <span>Personal account</span>
-            </div>
+            <div className="profile-info"><strong>My Workspace</strong><span>Personal account</span></div>
             <MoreHorizontal size={19} />
           </button>
         </div>
@@ -304,17 +679,11 @@ export default function Home() {
       <section className="main-area">
         <header className="topbar">
           <div className="breadcrumb">
-            <span>Workspace</span>
-            <span className="breadcrumb-slash">/</span>
-            <strong>{activeNav}</strong>
+            <span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{activeNav}</strong>
           </div>
           <div className="topbar-right">
-            <div className="connection-status">
-              <span className="status-dot" /> AI workspace
-            </div>
-            <button className="icon-button" title="Settings" onClick={() => setActiveNav("Settings")}>
-              <Settings size={18} />
-            </button>
+            <div className="connection-status"><span className="status-dot" /> AI workspace</div>
+            <button className="icon-button" title="Settings" onClick={() => setActiveNav("Settings")}><Settings size={18} /></button>
             <div className="top-avatar">P</div>
           </div>
         </header>
@@ -328,10 +697,7 @@ export default function Home() {
                   <h1>{activeNav === "Overview" ? "Welcome to AURA." : "How can I help you?"}</h1>
                   <p>Your AI assistant for thinking, planning and getting things done.</p>
                 </div>
-                <button className="model-pill">
-                  <span className="model-spark"><Sparkles size={14} /></span>
-                  AURA AI <ChevronDown size={14} />
-                </button>
+                <div className="model-pill"><span className="model-spark"><Sparkles size={14} /></span>AURA AI</div>
               </div>
 
               <div className="conversation">
@@ -356,10 +722,7 @@ export default function Home() {
                     <div className="message-avatar"><Sparkles size={17} /></div>
                     <div className="message-content">
                       <div className="message-author">AURA <span className="ai-tag">AI</span></div>
-                      <div className="typing-indicator">
-                        <span /><span /><span />
-                        <small>Thinking...</small>
-                      </div>
+                      <div className="typing-indicator"><span /><span /><span /><small>Thinking...</small></div>
                     </div>
                   </div>
                 )}
@@ -368,8 +731,8 @@ export default function Home() {
               <div className="composer-area">
                 <div className="suggestion-row">
                   <button onClick={() => setInput("What is on my calendar?")}><CalendarDays size={14} /> Check my calendar</button>
+                  <button onClick={() => setInput("Show my pending tasks.")}><ListTodo size={14} /> Show my tasks</button>
                   <button onClick={() => setInput("Help me draft an email.")}><Mail size={14} /> Draft an email</button>
-                  <button onClick={() => setInput("Help me plan my day.")}><Zap size={14} /> Plan my day</button>
                 </div>
                 <form className="composer" onSubmit={sendMessage}>
                   <textarea
@@ -385,9 +748,7 @@ export default function Home() {
                     rows={2}
                   />
                   <div className="composer-footer">
-                    <div className="composer-tools">
-                      <span className="secure-label"><ShieldCheck size={14} /> Private workspace</span>
-                    </div>
+                    <div className="composer-tools"><span className="secure-label"><ShieldCheck size={14} /> Private workspace</span></div>
                     <button className="send-button" type="submit" disabled={!input.trim() || loading}>
                       {loading ? <Loader2 size={17} className="spin" /> : <Send size={17} />}
                     </button>
@@ -396,12 +757,18 @@ export default function Home() {
                 <div className="composer-disclaimer">AURA can make mistakes. Review important actions before approving them.</div>
               </div>
             </div>
+          ) : activeNav === "Tasks" ? (
+            renderTaskPage()
+          ) : activeNav === "Calendar" ? (
+            renderCalendarPage()
+          ) : activeNav === "Activity" ? (
+            renderActivityPage()
           ) : (
             <div className="placeholder-page">
               <div className="placeholder-icon"><Sparkles size={24} /></div>
               <div className="eyebrow">AURA WORKSPACE</div>
               <h1>{activeNav}</h1>
-              <p>This workspace is being connected to AURA&apos;s backend services. Your existing AI chat and approval workflows are available in Chat.</p>
+              <p>Your existing AI chat and approval workflows are available in Chat.</p>
               <button className="primary-button" onClick={() => setActiveNav("Chat")}>Go to AI chat <ArrowUp size={16} /></button>
             </div>
           )}
@@ -410,10 +777,7 @@ export default function Home() {
 
       <aside className="right-panel">
         <div className="right-panel-header">
-          <div>
-            <div className="panel-eyebrow">YOUR WORKSPACE</div>
-            <h2>Activity center</h2>
-          </div>
+          <div><div className="panel-eyebrow">YOUR WORKSPACE</div><h2>Activity center</h2></div>
           <button className="icon-button"><MoreHorizontal size={19} /></button>
         </div>
 
@@ -431,7 +795,7 @@ export default function Home() {
 
         <div className="panel-section-heading">
           <div><span className="section-icon"><Clock3 size={15} /></span> Pending approvals</div>
-          <span className="count-badge">{Number(!!pendingEvent) + Number(!!pendingDraft)}</span>
+          <span className="count-badge">{pendingCount}</span>
         </div>
 
         {pendingEvent && (
@@ -442,17 +806,10 @@ export default function Home() {
             </div>
             <h3>{pendingEvent.summary || "Calendar event"}</h3>
             <p>{pendingEvent.description || "Calendar event preview awaiting your approval."}</p>
-            {pendingEvent.start_time && (
-              <div className="approval-detail">
-                <Clock3 size={14} />
-                {new Date(pendingEvent.start_time).toLocaleString()}
-              </div>
-            )}
+            {eventStart(pendingEvent) && <div className="approval-detail"><Clock3 size={14} />{formatDate(eventStart(pendingEvent))}</div>}
             {pendingEvent.location && <div className="approval-detail">{pendingEvent.location}</div>}
             <div className="approval-actions">
-              <button disabled={!!actionLoading} onClick={() => rejectApproval("calendar", pendingEvent.id)} className="reject-button">
-                <X size={14} /> Reject
-              </button>
+              <button disabled={!!actionLoading} onClick={() => rejectApproval("calendar", pendingEvent.id)} className="reject-button"><X size={14} /> Reject</button>
               <button disabled={!!actionLoading} onClick={() => processApproval("calendar", pendingEvent.id)} className="approve-button">
                 {actionLoading === `calendar-${pendingEvent.id}` ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Approve
               </button>
@@ -470,9 +827,7 @@ export default function Home() {
             <p>To: {pendingDraft.to_email || pendingDraft.recipient || "Recipient"}</p>
             <div className="approval-preview">{pendingDraft.body || "Email preview awaiting your approval."}</div>
             <div className="approval-actions">
-              <button disabled={!!actionLoading} onClick={() => rejectApproval("email", pendingDraft.id)} className="reject-button">
-                <X size={14} /> Reject
-              </button>
+              <button disabled={!!actionLoading} onClick={() => rejectApproval("email", pendingDraft.id)} className="reject-button"><X size={14} /> Reject</button>
               <button disabled={!!actionLoading} onClick={() => processApproval("email", pendingDraft.id)} className="approve-button">
                 {actionLoading === `email-${pendingDraft.id}` ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Approve
               </button>
@@ -501,6 +856,11 @@ export default function Home() {
         <div className="integration-row">
           <div className="integration-icon mail-icon"><Mail size={17} /></div>
           <div className="integration-info"><strong>Gmail</strong><span>Email workflow</span></div>
+          <span className="integration-indicator" />
+        </div>
+        <div className="integration-row">
+          <div className="integration-icon tasks-icon"><ListTodo size={17} /></div>
+          <div className="integration-info"><strong>AURA Tasks</strong><span>Task management</span></div>
           <span className="integration-indicator" />
         </div>
 
