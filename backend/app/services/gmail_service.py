@@ -1,48 +1,75 @@
 
 import base64
+import os
 from email.message import EmailMessage
 from pathlib import Path
 
+from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
 
+BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
+
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
-BASE_DIR = Path(__file__).resolve().parents[2]
 CREDENTIALS_FILE = BASE_DIR / "credentials.json"
 TOKEN_FILE = BASE_DIR / "token.json"
+
+
+def _configured_file_path(variable_name, default_path):
+    configured_path = os.getenv(variable_name, "").strip()
+
+    if not configured_path:
+        return default_path
+
+    path = Path(configured_path).expanduser()
+
+    if not path.is_absolute():
+        path = BASE_DIR / path
+
+    return path
 
 
 def get_gmail_service():
     """Authenticate with Google and return Gmail API service."""
 
+    credentials_file = _configured_file_path(
+        "GOOGLE_OAUTH_CLIENT_SECRETS_FILE",
+        CREDENTIALS_FILE,
+    )
+    token_file = _configured_file_path(
+        "GOOGLE_GMAIL_TOKEN_FILE",
+        TOKEN_FILE,
+    )
+
     credentials = None
 
-    if TOKEN_FILE.exists():
+    if token_file.exists():
         credentials = Credentials.from_authorized_user_file(
-            str(TOKEN_FILE),
+            str(token_file),
             SCOPES
         )
 
     if credentials and credentials.expired and credentials.refresh_token:
         credentials.refresh(Request())
 
-        TOKEN_FILE.write_text(
+        token_file.write_text(
             credentials.to_json(),
             encoding="utf-8"
         )
 
     if not credentials or not credentials.valid:
-        if not CREDENTIALS_FILE.exists():
+        if not credentials_file.exists():
             raise FileNotFoundError(
-                f"OAuth credentials not found: {CREDENTIALS_FILE}"
+                f"OAuth credentials not found: {credentials_file}"
             )
 
         flow = InstalledAppFlow.from_client_secrets_file(
-            str(CREDENTIALS_FILE),
+            str(credentials_file),
             SCOPES
         )
 
@@ -52,7 +79,7 @@ def get_gmail_service():
             prompt="consent"
         )
 
-        TOKEN_FILE.write_text(
+        token_file.write_text(
             credentials.to_json(),
             encoding="utf-8"
         )

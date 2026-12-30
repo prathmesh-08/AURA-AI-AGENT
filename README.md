@@ -6,9 +6,10 @@ integrations.
 
 ## Google Cloud and Gmail setup
 
-See [Day 21: Google Cloud setup](./docs/DAY_21.md) for the Google Cloud project
-preparation checklist, Gmail OAuth prerequisites, local secret handling, and
-the handoff to Day 22.
+See [Day 22: Gmail OAuth and Google Cloud integration](./docs/DAY_22.md) for
+the current-project setup, OAuth configuration, local credential paths, and
+verification steps. [Day 21](./docs/DAY_21.md) records the original
+prerequisites and design constraints.
 
 ## Local environment files
 
