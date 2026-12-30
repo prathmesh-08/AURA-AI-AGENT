@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
 from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.calendar_event import (
@@ -25,6 +26,7 @@ router = APIRouter(
     prefix="/calendar/events",
     tags=["Calendar Events"],
 )
+logger = logging.getLogger(__name__)
 
 
 @router.get("")
@@ -41,9 +43,7 @@ def list_upcoming_calendar_events(
             "count": len(events),
         }
     except Exception as error:
-        print(
-            f"CALENDAR FETCH ERROR: {type(error).__name__}: {error}"
-        )
+        logger.error("Calendar fetch failed", extra={"error_type": type(error).__name__})
         raise HTTPException(
             status_code=502,
             detail="Could not fetch Google Calendar events.",
@@ -127,9 +127,9 @@ def approve_calendar_event(
         }
 
     except Exception as error:
-        print(
-            f"CALENDAR EVENT APPROVAL ERROR: "
-            f"{type(error).__name__}: {error}"
+        logger.error(
+            "Calendar event approval failed",
+            extra={"error_type": type(error).__name__},
         )
 
         mark_calendar_event_failed(event_id)

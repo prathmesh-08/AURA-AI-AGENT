@@ -9,6 +9,7 @@ import {
   Trash2, X, Zap, ListTodo, RefreshCw, CalendarClock,
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { getApiErrorMessage } from "@/lib/api-error";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -73,41 +74,47 @@ async function apiRequest(path: string, options: RequestInit = {}) {
     throw new Error("Your session has expired. Please sign in again.");
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${session.access_token}`,
-      ...(options.headers || {}),
-    },
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    30000,
+  );
 
-  const data = await response.json().catch(() => ({}));
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+        ...(options.headers || {}),
+      },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("The request timed out. Please try again.");
+    }
+    throw new Error("Unable to connect to AURA. Check your network connection.");
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  const data = await response.json().catch(() => ({})) as {
+    detail?: string;
+    message?: string;
+    error?: { message?: string };
+  };
 
   if (!response.ok) {
     if (response.status === 401) {
       await supabase.auth.signOut();
       window.location.replace("/login");
     }
-    throw new Error(data.detail || data.message || "Request failed.");
+    throw new Error(getApiErrorMessage(data, "Request failed."));
   }
 
   return data;
-}
-
-async function getAccessToken(): Promise<string> {
-  const supabase = createSupabaseBrowserClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (!session?.access_token) {
-    await supabase.auth.signOut();
-    window.location.replace("/login");
-    throw new Error("Your session has expired.");
-  }
-
-  return session.access_token;
 }
 
 function getList<T>(data: unknown, keys: string[]): T[] {
@@ -282,7 +289,6 @@ export default function Home() {
     if (!message || loading) return;
 
     setMessages((previous) => [...previous, { role: "user", content: message }]);
-    setInput("");
     setLoading(true);
     setNotice("");
 
@@ -305,10 +311,15 @@ export default function Home() {
 
       if (data.pending_calendar_event) {
         setPendingEvent(data.pending_calendar_event);
+      } else {
+        setPendingEvent(null);
       }
       if (data.pending_draft) {
         setPendingDraft(data.pending_draft);
+      } else {
+        setPendingDraft(null);
       }
+      setInput("");
     } catch (error) {
       setMessages((previous) => [
         ...previous,
@@ -316,8 +327,8 @@ export default function Home() {
           role: "assistant",
           content:
             error instanceof Error
-              ? `I couldn't connect to the backend: ${error.message}`
-              : "Something went wrong while connecting to AURA.",
+              ? `AURA couldn't complete that request: ${error.message}`
+              : "AURA couldn't complete that request.",
         },
       ]);
     } finally {
@@ -327,27 +338,19 @@ export default function Home() {
 
   async function processApproval(type: "calendar" | "email", id: string) {
     const key = `${type}-${id}`;
+    if (actionLoading) return;
     setActionLoading(key);
     setNotice("");
 
-    const endpoint =
-      type === "calendar"
-        ? `${API_BASE}/calendar/events/${id}/approve`
-        : `${API_BASE}/gmail/drafts/${id}/approve`;
-
     try {
-      const accessToken = await getAccessToken();
-      const response = await fetch(endpoint, {
+      const endpoint =
+        type === "calendar"
+          ? `/calendar/events/${id}/approve`
+          : `/gmail/drafts/${id}/approve`;
+      await apiRequest(endpoint, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
-      const data = await response.json();
-
-      if (!response.ok) throw new Error(data.detail || "Approval failed.");
 
       if (type === "calendar") {
         setPendingEvent(null);
@@ -365,27 +368,19 @@ export default function Home() {
 
   async function rejectApproval(type: "calendar" | "email", id: string) {
     const key = `${type}-${id}`;
+    if (actionLoading) return;
     setActionLoading(key);
     setNotice("");
 
-    const endpoint =
-      type === "calendar"
-        ? `${API_BASE}/calendar/events/${id}/reject`
-        : `${API_BASE}/gmail/drafts/${id}/reject`;
-
     try {
-      const accessToken = await getAccessToken();
-      const response = await fetch(endpoint, {
+      const endpoint =
+        type === "calendar"
+          ? `/calendar/events/${id}/reject`
+          : `/gmail/drafts/${id}/reject`;
+      await apiRequest(endpoint, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
         body: JSON.stringify({ conversation_key: conversationId }),
       });
-      const data = await response.json();
-
-      if (!response.ok) throw new Error(data.detail || "Rejection failed.");
 
       if (type === "calendar") setPendingEvent(null);
       else setPendingDraft(null);
@@ -400,7 +395,7 @@ export default function Home() {
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!taskTitle.trim()) return;
+    if (!taskTitle.trim() || actionLoading === "create-task") return;
 
     setActionLoading("create-task");
     setNotice("");

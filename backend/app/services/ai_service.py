@@ -1,5 +1,6 @@
 
 import time
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,7 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 MAX_RETRIES = 3
 LOCAL_TIMEZONE = ZoneInfo("Asia/Kolkata")
+logger = logging.getLogger(__name__)
 
 
 SYSTEM_INSTRUCTIONS = """
@@ -185,6 +187,11 @@ def generate_gemini_response(contents: list) -> dict:
                     "Gemini returned empty content."
                 )
 
+            if not getattr(model_content, "parts", None):
+                raise ValueError(
+                    "Gemini returned malformed content."
+                )
+
             tool_calls = []
 
             for part in model_content.parts or []:
@@ -198,14 +205,17 @@ def generate_gemini_response(contents: list) -> dict:
                         ),
                     })
 
+            try:
+                text_response = "" if tool_calls else (response.text or "")
+            except Exception as error:
+                raise ValueError(
+                    "Gemini returned an unreadable response."
+                ) from error
+
             return {
                 "model_content": model_content,
                 "tool_calls": tool_calls,
-                "response": (
-                    ""
-                    if tool_calls
-                    else (response.text or "")
-                ),
+                "response": text_response,
             }
 
         except Exception as error:
@@ -216,6 +226,9 @@ def generate_gemini_response(contents: list) -> dict:
                 for code in (
                     "503",
                     "429",
+                    "408",
+                    "504",
+                    "TIMEOUT",
                     "UNAVAILABLE",
                     "RESOURCE_EXHAUSTED",
                 )
@@ -224,9 +237,13 @@ def generate_gemini_response(contents: list) -> dict:
             if temporary_error and attempt < MAX_RETRIES - 1:
                 wait_time = 2 ** attempt
 
-                print(
-                    f"Gemini temporarily unavailable. "
-                    f"Retrying in {wait_time} seconds..."
+                logger.warning(
+                    "Gemini temporary failure; retry scheduled",
+                    extra={
+                        "attempt": attempt + 1,
+                        "retry_wait_seconds": wait_time,
+                        "error_type": type(error).__name__,
+                    },
                 )
 
                 time.sleep(wait_time)

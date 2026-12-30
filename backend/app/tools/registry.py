@@ -1,4 +1,6 @@
 
+import logging
+
 from app.tools.calculator import calculator
 from app.tools.text_analyzer import text_analyzer
 
@@ -31,6 +33,8 @@ TOOL_REGISTRY = {
     "delete_task": delete_task_service,
 }
 
+logger = logging.getLogger(__name__)
+
 
 def execute_tool(tool_name: str, arguments: dict):
     """Find and safely execute a registered tool."""
@@ -44,8 +48,11 @@ def execute_tool(tool_name: str, arguments: dict):
         return tool(**arguments)
 
     except Exception as error:
-        print(
-            f"TOOL ERROR [{tool_name}]: "
-            f"{type(error).__name__}: {error}"
+        logger.warning(
+            "Tool execution failed",
+            extra={
+                "tool_name": tool_name,
+                "error_type": type(error).__name__,
+            },
         )
-        return f"Tool execution failed: {type(error).__name__}"
+        return "Tool execution failed. Please try again."

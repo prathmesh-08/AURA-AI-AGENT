@@ -1,10 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
 from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.services.task_service import list_activity
 
 
 router = APIRouter(prefix="/activity", tags=["Activity"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("")
@@ -20,7 +22,7 @@ def get_activity(
             "count": len(activities),
         }
     except Exception as error:
-        print(f"ACTIVITY FETCH ERROR: {type(error).__name__}: {error}")
+        logger.error("Activity fetch failed", extra={"error_type": type(error).__name__})
         raise HTTPException(
             502,
             "Could not fetch activity history.",

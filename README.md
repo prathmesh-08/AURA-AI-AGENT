@@ -11,6 +11,11 @@ the current-project setup, OAuth configuration, local credential paths, and
 verification steps. [Day 21](./docs/DAY_21.md) records the original
 prerequisites and design constraints.
 
+## Day 23 — Agent reliability
+
+See [Day 23: Agent Reliability and Error Handling](./docs/DAY_23.md) for
+backend, agent, external-service, frontend, and secure logging improvements.
+
 ## Local environment files
 
 - Copy `backend/.env.example` to `backend/.env` and fill in values locally.

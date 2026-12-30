@@ -1,5 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+
+from app.core.errors import (
+    request_validation_handler,
+    unhandled_exception_handler,
+)
+from app.core.logging_config import setup_logging
 
 from app.api.routes.chat import router as chat_router
 from app.api.routes.gmail_drafts import router as gmail_drafts_router
@@ -12,6 +19,17 @@ app = FastAPI(
     title="AURA AI Agent",
     description="Your Autonomous AI Personal Assistant",
     version="1.0.0"
+)
+
+setup_logging()
+
+app.add_exception_handler(
+    RequestValidationError,
+    request_validation_handler,
+)
+app.add_exception_handler(
+    Exception,
+    unhandled_exception_handler,
 )
 
 app.add_middleware(

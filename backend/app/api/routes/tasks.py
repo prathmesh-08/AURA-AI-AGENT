@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
 from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.task import TaskCreate, TaskUpdate
@@ -12,6 +13,7 @@ from app.services.task_service import (
 
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("")
@@ -29,7 +31,7 @@ def get_tasks(
         tasks = list_tasks(conversation_key, status)
         return {"tasks": tasks, "count": len(tasks)}
     except Exception as error:
-        print(f"TASK LIST ERROR: {type(error).__name__}: {error}")
+        logger.error("Task list failed", extra={"error_type": type(error).__name__})
         raise HTTPException(502, "Could not fetch tasks.") from error
 
 
@@ -50,7 +52,7 @@ def add_task(
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except Exception as error:
-        print(f"TASK CREATE ERROR: {type(error).__name__}: {error}")
+        logger.error("Task create failed", extra={"error_type": type(error).__name__})
         raise HTTPException(502, "Could not create task.") from error
 
 
@@ -77,7 +79,7 @@ def edit_task(
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except Exception as error:
-        print(f"TASK UPDATE ERROR: {type(error).__name__}: {error}")
+        logger.error("Task update failed", extra={"error_type": type(error).__name__})
         raise HTTPException(502, "Could not update task.") from error
 
 
@@ -97,7 +99,7 @@ def mark_task_complete(
     except HTTPException:
         raise
     except Exception as error:
-        print(f"TASK COMPLETE ERROR: {type(error).__name__}: {error}")
+        logger.error("Task complete failed", extra={"error_type": type(error).__name__})
         raise HTTPException(502, "Could not complete task.") from error
 
 
@@ -117,5 +119,5 @@ def remove_task(
     except HTTPException:
         raise
     except Exception as error:
-        print(f"TASK DELETE ERROR: {type(error).__name__}: {error}")
+        logger.error("Task delete failed", extra={"error_type": type(error).__name__})
         raise HTTPException(502, "Could not delete task.") from error

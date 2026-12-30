@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException
+import logging
 from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.email_draft import (
@@ -22,6 +23,7 @@ from app.services.gmail_service import (
 
 
 router = APIRouter(prefix="/gmail/drafts", tags=["Gmail Drafts"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/{draft_id}/approve")
@@ -112,9 +114,9 @@ def approve_email_draft(
         }
 
     except Exception as error:
-        print(
-            f"GMAIL DRAFT APPROVAL ERROR: "
-            f"{type(error).__name__}: {error}"
+        logger.error(
+            "Gmail draft approval failed",
+            extra={"error_type": type(error).__name__},
         )
 
         mark_email_draft_failed(draft_id)

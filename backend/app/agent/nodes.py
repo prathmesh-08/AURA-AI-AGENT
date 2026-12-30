@@ -1,5 +1,6 @@
 
 import re
+import logging
 
 from google.genai import types
 
@@ -24,6 +25,8 @@ PLACEHOLDER_DOMAINS = {
     "example.net",
     "invalid.com",
 }
+
+logger = logging.getLogger(__name__)
 
 TASK_TOOLS = {
     "create_task",
@@ -170,7 +173,8 @@ def agent_node(state: AgentState) -> dict:
     """Generate a response or select tools using Gemini."""
 
     try:
-        result = generate_gemini_response(state["contents"])
+        contents = state.get("contents", [])
+        result = generate_gemini_response(contents)
 
         updated_contents = list(state["contents"])
         updated_contents.append(result["model_content"])
@@ -216,9 +220,9 @@ def agent_node(state: AgentState) -> dict:
         }
 
     except Exception as error:
-        print(
-            f"AURA AGENT NODE ERROR: "
-            f"{type(error).__name__}: {error}"
+        logger.error(
+            "AURA agent node failed",
+            extra={"error_type": type(error).__name__},
         )
 
         trace = state.get("execution_trace", []) + [{
@@ -237,6 +241,8 @@ def tool_execution_node(state: AgentState) -> dict:
     """Execute tools with approval-aware sensitive actions."""
 
     try:
+        conversation_key = state.get("conversation_key")
+
         function_response_parts = []
         new_results = []
 
@@ -249,6 +255,11 @@ def tool_execution_node(state: AgentState) -> dict:
             arguments = dict(tool_call["arguments"])
 
             if tool_name == "prepare_email_draft":
+                if (
+                    not isinstance(conversation_key, str)
+                    or not conversation_key.strip()
+                ):
+                    raise ValueError("Conversation state is missing.")
 
                 try:
                     recipient = resolve_email_recipient(
@@ -265,61 +276,103 @@ def tool_execution_node(state: AgentState) -> dict:
                     )
 
                 else:
-                    result = create_pending_email_draft(
-                        conversation_key=state["conversation_key"],
-                        recipient=recipient,
-                        subject=arguments.get("subject", ""),
-                        body=arguments.get("body", ""),
-                        original_message_id=(
-                            arguments.get("original_message_id") or None
-                        ),
+                    try:
+                        result = create_pending_email_draft(
+                            conversation_key=conversation_key,
+                            recipient=recipient,
+                            subject=arguments.get("subject", ""),
+                            body=arguments.get("body", ""),
+                            original_message_id=(
+                                arguments.get("original_message_id") or None
+                            ),
+                        )
+
+                        result_text = (
+                            "Email preview prepared successfully. "
+                            "It is pending user approval and has NOT been "
+                            "saved to Gmail or sent.\n"
+                            f"Approval draft ID: {result['id']}\n"
+                            f"To: {result['recipient']}\n"
+                            f"Subject: {result['subject']}\n"
+                            f"Body:\n{result['body']}\n"
+                            "Tell the user to review the preview and approve "
+                            "it through the approval action."
+                        )
+                    except Exception as error:
+                        logger.warning(
+                            "Email draft preview could not be prepared",
+                            extra={"error_type": type(error).__name__},
+                        )
+                        result_text = (
+                            "Email draft was NOT created or sent. "
+                            "The draft preview service is temporarily "
+                            "unavailable. Please try again."
+                        )
+
+            elif tool_name == "prepare_calendar_event":
+                if (
+                    not isinstance(conversation_key, str)
+                    or not conversation_key.strip()
+                ):
+                    raise ValueError("Conversation state is missing.")
+
+                try:
+                    result = create_pending_calendar_event(
+                        conversation_key=conversation_key,
+                        summary=arguments.get("summary", ""),
+                        start_time=arguments.get("start_time", ""),
+                        end_time=arguments.get("end_time", ""),
+                        description=arguments.get("description", ""),
+                        location=arguments.get("location", ""),
                     )
 
                     result_text = (
-                        "Email preview prepared successfully. "
-                        "It is pending user approval and has NOT been "
-                        "saved to Gmail or sent.\n"
-                        f"Approval draft ID: {result['id']}\n"
-                        f"To: {result['recipient']}\n"
-                        f"Subject: {result['subject']}\n"
-                        f"Body:\n{result['body']}\n"
-                        "Tell the user to review the preview and approve "
-                        "it through the approval action."
+                        "Calendar event preview prepared successfully. "
+                        "The event is pending user approval and has NOT "
+                        "been created in Google Calendar.\n"
+                        f"Approval event ID: {result['id']}\n"
+                        f"Title: {result['summary']}\n"
+                        f"Start: {result['start_time']}\n"
+                        f"End: {result['end_time']}\n"
+                        f"Location: {result.get('location') or 'Not specified'}\n"
+                        "Ask the user to review the preview and explicitly "
+                        "approve it before creating the Calendar event."
                     )
-
-            elif tool_name == "prepare_calendar_event":
-
-                result = create_pending_calendar_event(
-                    conversation_key=state["conversation_key"],
-                    summary=arguments.get("summary", ""),
-                    start_time=arguments.get("start_time", ""),
-                    end_time=arguments.get("end_time", ""),
-                    description=arguments.get("description", ""),
-                    location=arguments.get("location", ""),
-                )
-
-                result_text = (
-                    "Calendar event preview prepared successfully. "
-                    "The event is pending user approval and has NOT "
-                    "been created in Google Calendar.\n"
-                    f"Approval event ID: {result['id']}\n"
-                    f"Title: {result['summary']}\n"
-                    f"Start: {result['start_time']}\n"
-                    f"End: {result['end_time']}\n"
-                    f"Location: {result.get('location') or 'Not specified'}\n"
-                    "Ask the user to review the preview and explicitly "
-                    "approve it before creating the Calendar event."
-                )
+                except Exception as error:
+                    logger.warning(
+                        "Calendar event preview could not be prepared",
+                        extra={"error_type": type(error).__name__},
+                    )
+                    result_text = (
+                        "Calendar event was NOT created. "
+                        "The preview service is temporarily unavailable. "
+                        "Please try again."
+                    )
 
             else:
                 if tool_name in TASK_TOOLS:
-                    arguments["conversation_key"] = state[
-                        "conversation_key"
-                    ]
+                    if (
+                        not isinstance(conversation_key, str)
+                        or not conversation_key.strip()
+                    ):
+                        raise ValueError("Conversation state is missing.")
+                    arguments["conversation_key"] = conversation_key
 
-                result = execute_tool(tool_name, arguments)
-
-                result_text = str(result)
+                try:
+                    result = execute_tool(tool_name, arguments)
+                    result_text = str(result)
+                except Exception as error:
+                    logger.warning(
+                        "One agent tool failed",
+                        extra={
+                            "tool_name": tool_name,
+                            "error_type": type(error).__name__,
+                        },
+                    )
+                    result_text = (
+                        f"The '{tool_name}' tool failed. "
+                        "No successful tool result is available."
+                    )
 
             new_results.append({
                 "tool": tool_name,
@@ -363,9 +416,9 @@ def tool_execution_node(state: AgentState) -> dict:
         }
 
     except Exception as error:
-        print(
-            f"AURA TOOL EXECUTION ERROR: "
-            f"{type(error).__name__}: {error}"
+        logger.error(
+            "AURA tool execution node failed",
+            extra={"error_type": type(error).__name__},
         )
 
         trace = state.get("execution_trace", []) + [{

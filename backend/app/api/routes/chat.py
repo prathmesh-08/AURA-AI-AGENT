@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException
+import logging
 from app.core.auth import AuthenticatedUser, get_authenticated_user
 
 from app.schemas.chat import ChatRequest, ClearChatRequest
@@ -22,6 +23,7 @@ from app.services.calendar_event_service import (
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post("/chat")
@@ -45,9 +47,11 @@ def chat(
             detail="Message cannot be blank"
         )
 
-    history = add_user_message(conversation_id, message)
+    user_message_saved = False
 
     try:
+        history = add_user_message(conversation_id, message)
+        user_message_saved = True
         answer = run_agent(history, conversation_id)
 
         add_ai_message(conversation_id, answer)
@@ -70,11 +74,19 @@ def chat(
         }
 
     except Exception as error:
-        print(
-            f"AURA AGENT ERROR: {type(error).__name__}: {error}"
+        logger.error(
+            "Chat request failed",
+            extra={"error_type": type(error).__name__},
         )
 
-        remove_last_user_message(conversation_id)
+        if user_message_saved:
+            try:
+                remove_last_user_message(conversation_id)
+            except Exception:
+                logger.warning(
+                    "Could not roll back failed chat message",
+                    extra={"conversation_id_present": bool(conversation_id)},
+                )
 
         raise HTTPException(
             status_code=502,
