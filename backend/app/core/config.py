@@ -30,6 +30,18 @@ if SUPABASE_URL and not SUPABASE_JWKS_URL:
 # Conversation configuration
 MAX_HISTORY_MESSAGES = 20
 
+# PDF document configuration
+try:
+    PDF_MAX_UPLOAD_BYTES = max(
+        1_048_576,
+        min(
+            int(os.getenv("AURA_PDF_MAX_BYTES", "10485760")),
+            50_000_000,
+        ),
+    )
+except ValueError:
+    PDF_MAX_UPLOAD_BYTES = 10_485_760
+
 # Validate configuration
 if not GEMINI_API_KEY:
     raise RuntimeError("GEMINI_API_KEY not found in backend/.env")

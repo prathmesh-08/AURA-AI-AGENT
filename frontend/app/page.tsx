@@ -6,7 +6,7 @@ import {
   Activity, ArrowUp, Bot, CalendarDays, Check, CheckCircle2,
   Clock3, LayoutDashboard, Loader2, Mail, MessageSquare,
   MoreHorizontal, Plus, Send, Settings, ShieldCheck, Sparkles,
-  Trash2, X, Zap, ListTodo, RefreshCw, CalendarClock,
+  Trash2, X, Zap, ListTodo, RefreshCw, CalendarClock, FileText,
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getApiErrorMessage } from "@/lib/api-error";
@@ -63,6 +63,20 @@ type ChatResponse = {
   detail?: string;
 };
 
+type PdfDocument = {
+  id: string;
+  filename?: string;
+  file_size?: number;
+  page_count?: number;
+  processing_status?: "completed" | "needs_ocr";
+  created_at?: string;
+};
+
+type PdfAnswer = {
+  answer?: string;
+  page_numbers?: number[];
+};
+
 async function apiRequest(path: string, options: RequestInit = {}) {
   const supabase = createSupabaseBrowserClient();
   const {
@@ -82,14 +96,16 @@ async function apiRequest(path: string, options: RequestInit = {}) {
 
   let response: Response;
   try {
+    const headers = new Headers(options.headers);
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+    if (!(options.body instanceof FormData)) {
+      headers.set("Content-Type", "application/json");
+    }
+
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
       signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`,
-        ...(options.headers || {}),
-      },
+      headers,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -177,6 +193,10 @@ export default function Home() {
   const [taskDescription, setTaskDescription] = useState("");
   const [taskPriority, setTaskPriority] = useState("medium");
   const [taskDueDate, setTaskDueDate] = useState("");
+  const [documents, setDocuments] = useState<PdfDocument[]>([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState("");
+  const [documentQuestion, setDocumentQuestion] = useState("");
+  const [documentAnswer, setDocumentAnswer] = useState<PdfAnswer | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("aura-conversation-id");
@@ -256,6 +276,12 @@ export default function Home() {
     );
   }
 
+  async function loadDocuments() {
+    const data = await apiRequest("/documents");
+    const documentList = getList<PdfDocument>(data, ["documents", "data", "items"]);
+    setDocuments(documentList);
+  }
+
   async function refreshCurrentPage() {
     if (!conversationId) return;
     setDataLoading(true);
@@ -265,6 +291,7 @@ export default function Home() {
       if (activeNav === "Tasks") await loadTasks();
       if (activeNav === "Calendar") await loadCalendar();
       if (activeNav === "Activity") await loadActivity();
+      if (activeNav === "Documents") await loadDocuments();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to load data.");
     } finally {
@@ -275,7 +302,7 @@ export default function Home() {
   useEffect(() => {
     if (
       conversationId &&
-      ["Tasks", "Calendar", "Activity"].includes(activeNav)
+      ["Tasks", "Calendar", "Activity", "Documents"].includes(activeNav)
     ) {
       refreshCurrentPage();
     }
@@ -463,6 +490,82 @@ export default function Home() {
     }
   }
 
+  async function uploadDocument(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (actionLoading === "upload-document") return;
+
+    const form = event.currentTarget;
+    const input = form.elements.namedItem("pdf-file") as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setActionLoading("upload-document");
+    setNotice("");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      await apiRequest("/documents/upload", {
+        method: "POST",
+        body: formData,
+      });
+      form.reset();
+      await loadDocuments();
+      setNotice("PDF uploaded and processed.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not upload PDF.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function askDocumentQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const question = documentQuestion.trim();
+    if (!selectedDocumentId || !question || actionLoading === "ask-document") return;
+
+    setActionLoading("ask-document");
+    setNotice("");
+    setDocumentAnswer(null);
+
+    try {
+      const data = await apiRequest(
+        `/documents/${selectedDocumentId}/question`,
+        {
+          method: "POST",
+          body: JSON.stringify({ question }),
+        }
+      ) as PdfAnswer;
+      setDocumentAnswer(data);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not answer the PDF question.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function deleteDocument(documentId: string) {
+    if (actionLoading) return;
+    if (!window.confirm("Delete this PDF from AURA?")) return;
+
+    setActionLoading(`delete-document-${documentId}`);
+    setNotice("");
+
+    try {
+      await apiRequest(`/documents/${documentId}`, { method: "DELETE" });
+      if (selectedDocumentId === documentId) {
+        setSelectedDocumentId("");
+        setDocumentAnswer(null);
+      }
+      await loadDocuments();
+      setNotice("Document deleted.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not delete document.");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   function newChat() {
     const id = `aura-${crypto.randomUUID()}`;
     localStorage.setItem("aura-conversation-id", id);
@@ -484,12 +587,147 @@ export default function Home() {
     { name: "Chat", icon: MessageSquare },
     { name: "Tasks", icon: ListTodo },
     { name: "Calendar", icon: CalendarDays },
+    { name: "Documents", icon: FileText },
     { name: "Email", icon: Mail },
     { name: "Activity", icon: Activity },
   ];
 
   const isChat = activeNav === "Chat" || activeNav === "Overview";
   const pendingCount = Number(!!pendingEvent) + Number(!!pendingDraft);
+
+  function renderDocumentsPage() {
+    return (
+      <div className="data-page">
+        <div className="page-heading-row">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-line" /> DOCUMENT UNDERSTANDING</div>
+            <h1>PDF documents</h1>
+            <p>Upload a PDF, select it, and ask grounded questions.</p>
+          </div>
+          <button className="refresh-button" onClick={refreshCurrentPage} disabled={dataLoading}>
+            <RefreshCw size={15} className={dataLoading ? "spin" : ""} /> Refresh
+          </button>
+        </div>
+
+        <form className="task-create-card" onSubmit={uploadDocument}>
+          <div className="section-title"><FileText size={17} /> Upload a PDF</div>
+          <input
+            className="data-input"
+            type="file"
+            name="pdf-file"
+            accept="application/pdf,.pdf"
+          />
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={actionLoading === "upload-document"}
+          >
+            {actionLoading === "upload-document" ? <Loader2 size={15} className="spin" /> : <FileText size={15} />}
+            Upload PDF
+          </button>
+        </form>
+
+        <div className="data-section-heading">
+          <h2>Your documents</h2>
+          <span>{documents.length} items</span>
+        </div>
+
+        {dataLoading ? (
+          <div className="data-empty"><Loader2 className="spin" size={22} /> Loading documents...</div>
+        ) : documents.length === 0 ? (
+          <div className="data-empty">
+            <FileText size={28} />
+            <strong>No PDF documents yet</strong>
+            <span>Upload a PDF to begin document Q&A.</span>
+          </div>
+        ) : (
+          <div className="document-list">
+            {documents.map((document) => (
+              <div
+                role="button"
+                tabIndex={0}
+                className={`document-card ${selectedDocumentId === document.id ? "selected" : ""}`}
+                key={document.id}
+                onClick={() => {
+                  setSelectedDocumentId(document.id);
+                  setDocumentAnswer(null);
+                  setDocumentQuestion("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelectedDocumentId(document.id);
+                    setDocumentAnswer(null);
+                    setDocumentQuestion("");
+                  }
+                }}
+              >
+                <FileText size={18} />
+                <div>
+                  <h3>{document.filename || "Untitled PDF"}</h3>
+                  <p>
+                    {document.page_count || 0} pages ·{" "}
+                    {document.processing_status === "needs_ocr"
+                      ? "Scanned text unavailable"
+                      : "Text ready"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="small-action delete-action"
+                  aria-label="Delete document"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void deleteDocument(document.id);
+                  }}
+                >
+                  {actionLoading === `delete-document-${document.id}` ? (
+                    <Loader2 size={15} className="spin" />
+                  ) : (
+                    <Trash2 size={15} />
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {selectedDocumentId && (
+          <form className="task-create-card document-question" onSubmit={askDocumentQuestion}>
+            <div className="section-title"><Bot size={17} /> Ask about this PDF</div>
+            <textarea
+              className="data-input data-textarea"
+              value={documentQuestion}
+              onChange={(event) => setDocumentQuestion(event.target.value)}
+              placeholder="Ask about a fact, summary, definition, or important point..."
+              rows={3}
+            />
+            <button
+              className="primary-button"
+              type="submit"
+              disabled={!documentQuestion.trim() || actionLoading === "ask-document"}
+            >
+              {actionLoading === "ask-document" ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
+              Ask AURA
+            </button>
+            {documentAnswer && (
+              <div className="document-answer">
+                <strong>Answer</strong>
+                <p>{documentAnswer.answer}</p>
+                {documentAnswer.page_numbers && documentAnswer.page_numbers.length > 0 ? (
+                  <span>
+                    Pages: {documentAnswer.page_numbers.join(", ")}
+                  </span>
+                ) : (
+                  <span>No specific page reference could be identified.</span>
+                )}
+              </div>
+            )}
+          </form>
+        )}
+      </div>
+    );
+  }
 
   function renderTaskPage() {
     return (
@@ -852,6 +1090,8 @@ export default function Home() {
             renderTaskPage()
           ) : activeNav === "Calendar" ? (
             renderCalendarPage()
+          ) : activeNav === "Documents" ? (
+            renderDocumentsPage()
           ) : activeNav === "Activity" ? (
             renderActivityPage()
           ) : (

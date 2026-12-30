@@ -16,6 +16,11 @@ prerequisites and design constraints.
 See [Day 23: Agent Reliability and Error Handling](./docs/DAY_23.md) for
 backend, agent, external-service, frontend, and secure logging improvements.
 
+## Day 24 — PDF document understanding
+
+See [Day 24: PDF Q&A and Document Understanding](./docs/DAY_24.md) for PDF
+upload, extraction, document management, grounded questions, and page references.
+
 ## Local environment files
 
 - Copy `backend/.env.example` to `backend/.env` and fill in values locally.

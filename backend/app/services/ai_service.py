@@ -1,6 +1,8 @@
 
 import time
 import logging
+import json
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -127,6 +129,117 @@ AURA_TOOLS = [
     prepare_email_draft,
     prepare_calendar_event,
 ]
+
+
+def answer_pdf_question(document_context: str, question: str) -> dict:
+    """Answer a question only from explicitly extracted PDF context."""
+
+    if not document_context or not document_context.strip():
+        raise ValueError("The PDF has no extracted text.")
+    if not question or not question.strip():
+        raise ValueError("A question is required.")
+
+    prompt = (
+        "Answer the user's question only from the PDF text below. "
+        "Do not use outside knowledge. If the answer is not supported by "
+        "the PDF, say that clearly and use an empty page_numbers list. "
+        "Every supporting claim must come from text under an explicit "
+        "[Page N] marker. Do not invent page numbers. "
+        "Return only valid JSON with exactly these keys: "
+        '{"answer":"...", "page_numbers":[1]}.\n\n'
+        "PDF TEXT:\n"
+        f"{document_context}\n\n"
+        "QUESTION:\n"
+        f"{question.strip()}"
+    )
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=[
+                    types.Content(
+                        role="user",
+                        parts=[types.Part.from_text(text=prompt)],
+                    )
+                ],
+            )
+
+            response_text = getattr(response, "text", "") or ""
+            cleaned = re.sub(
+                r"^```(?:json)?\s*|\s*```$",
+                "",
+                response_text.strip(),
+                flags=re.IGNORECASE,
+            )
+
+            try:
+                parsed = json.loads(cleaned)
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    "Gemini returned an invalid PDF answer."
+                ) from error
+
+            answer = parsed.get("answer")
+            page_numbers = parsed.get("page_numbers")
+
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError("Gemini returned an empty PDF answer.")
+            if not isinstance(page_numbers, list):
+                raise ValueError("Gemini returned invalid page references.")
+
+            available_pages = {
+                int(match)
+                for match in re.findall(
+                    r"\[Page\s+(\d+)\]",
+                    document_context,
+                )
+            }
+            valid_pages = []
+            for page_number in page_numbers:
+                if (
+                    isinstance(page_number, int)
+                    and not isinstance(page_number, bool)
+                    and page_number in available_pages
+                    and page_number not in valid_pages
+                ):
+                    valid_pages.append(page_number)
+
+            valid_pages.sort()
+            return {
+                "answer": answer.strip(),
+                "page_numbers": valid_pages,
+            }
+
+        except Exception as error:
+            error_message = str(error).upper()
+            temporary_error = any(
+                code in error_message
+                for code in (
+                    "503",
+                    "429",
+                    "408",
+                    "504",
+                    "TIMEOUT",
+                    "UNAVAILABLE",
+                    "RESOURCE_EXHAUSTED",
+                )
+            )
+            if temporary_error and attempt < MAX_RETRIES - 1:
+                wait_time = 2 ** attempt
+                logger.warning(
+                    "Gemini PDF temporary failure; retry scheduled",
+                    extra={
+                        "attempt": attempt + 1,
+                        "retry_wait_seconds": wait_time,
+                        "error_type": type(error).__name__,
+                    },
+                )
+                time.sleep(wait_time)
+                continue
+            raise
+
+    raise RuntimeError("Gemini PDF request failed after retries.")
 
 
 def generate_gemini_response(contents: list) -> dict:

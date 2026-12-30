@@ -427,6 +427,69 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   background: rgba(255,255,255,.04);
 }
 
+.document-list {
+  display: grid;
+  gap: 10px;
+}
+
+.document-card {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #dfe3ef;
+  text-align: left;
+  background: rgba(255,255,255,.025);
+  cursor: pointer;
+}
+
+.document-card.selected {
+  border-color: rgba(155,137,255,.55);
+  background: rgba(125,104,255,.08);
+}
+
+.document-card h3 {
+  margin: 0 0 5px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.document-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.document-question {
+  margin-top: 18px;
+}
+
+.document-answer {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid rgba(149,131,255,.18);
+  border-radius: 9px;
+  background: rgba(5,7,14,.35);
+}
+
+.document-answer p {
+  margin: 0;
+  color: #cbd1df;
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.document-answer span {
+  color: #aaa2db;
+  font-size: 9px;
+}
+
 .task-main {
   display: flex;
   align-items: flex-start;

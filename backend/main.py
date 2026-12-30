@@ -13,6 +13,7 @@ from app.api.routes.gmail_drafts import router as gmail_drafts_router
 from app.api.routes.calendar_events import router as calendar_events_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.activity import router as activity_router
+from app.api.routes.documents import router as documents_router
 
 
 app = FastAPI(
@@ -48,6 +49,7 @@ app.include_router(gmail_drafts_router)
 app.include_router(calendar_events_router)
 app.include_router(tasks_router)
 app.include_router(activity_router)
+app.include_router(documents_router)
 
 
 @app.get("/")
