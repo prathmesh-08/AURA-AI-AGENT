@@ -68,13 +68,16 @@ type PdfDocument = {
   filename?: string;
   file_size?: number;
   page_count?: number;
-  processing_status?: "completed" | "needs_ocr";
+  processing_status?: "completed" | "needs_ocr" | "indexing" | "index_failed";
   created_at?: string;
 };
 
 type PdfAnswer = {
   answer?: string;
   page_numbers?: number[];
+  sources?: Array<{ page_number: number; similarity?: number }>;
+  retrieved_count?: number;
+  sufficient_context?: boolean;
 };
 
 async function apiRequest(path: string, options: RequestInit = {}) {
@@ -669,7 +672,11 @@ export default function Home() {
                     {document.page_count || 0} pages ·{" "}
                     {document.processing_status === "needs_ocr"
                       ? "Scanned text unavailable"
-                      : "Text ready"}
+                      : document.processing_status === "indexing"
+                        ? "Semantic indexing in progress"
+                        : document.processing_status === "index_failed"
+                          ? "Semantic indexing failed"
+                          : "Indexed and ready"}
                   </p>
                 </div>
                 <button
@@ -720,6 +727,16 @@ export default function Home() {
                   </span>
                 ) : (
                   <span>No specific page reference could be identified.</span>
+                )}
+                {documentAnswer.sources && documentAnswer.sources.length > 0 && (
+                  <span>
+                    Retrieved sources: {documentAnswer.sources
+                      .map((source) => `Page ${source.page_number}`)
+                      .join(", ")}
+                  </span>
+                )}
+                {typeof documentAnswer.retrieved_count === "number" && (
+                  <span>{documentAnswer.retrieved_count} relevant chunk(s) retrieved</span>
                 )}
               </div>
             )}

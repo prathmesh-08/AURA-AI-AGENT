@@ -9,7 +9,11 @@ from fastapi import (
 )
 
 from app.core.auth import AuthenticatedUser, get_authenticated_user
-from app.core.config import PDF_MAX_UPLOAD_BYTES
+from app.core.config import (
+    PDF_MAX_UPLOAD_BYTES,
+    AURA_RAG_TOP_K,
+    AURA_RAG_SIMILARITY_THRESHOLD,
+)
 from app.schemas.document import DocumentQuestionRequest
 from app.services.ai_service import answer_pdf_question
 from app.services.document_service import (
@@ -21,6 +25,7 @@ from app.services.document_service import (
     get_document_text,
     list_documents,
     upload_document,
+    retrieve_document_chunks,
 )
 
 
@@ -133,22 +138,76 @@ def ask_document_question(
                 ),
             )
 
+        if document["processing_status"] in {"index_failed", "indexing"}:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "The PDF semantic index is not ready. "
+                    "Refresh the document or upload it again."
+                ),
+            )
+
         if not document["extracted_text"].strip():
             raise HTTPException(
                 status_code=422,
                 detail="The PDF has no extracted text to answer from.",
             )
 
-        answer = answer_pdf_question(
-            document["extracted_text"],
-            request.question,
+        top_k = request.top_k or AURA_RAG_TOP_K
+        threshold = (
+            request.similarity_threshold
+            if request.similarity_threshold is not None
+            else AURA_RAG_SIMILARITY_THRESHOLD
         )
+        chunks = retrieve_document_chunks(
+            user.id,
+            document_id,
+            request.question,
+            top_k=top_k,
+            similarity_threshold=threshold,
+        )
+        if not chunks:
+            return {
+                "document_id": document_id,
+                "filename": document["filename"],
+                "question": request.question,
+                "answer": (
+                    "Sufficient information was not found in this PDF "
+                    "to answer that question."
+                ),
+                "page_numbers": [],
+                "sources": [],
+                "retrieved_count": 0,
+                "sufficient_context": False,
+            }
+
+        retrieved_context = "\n\n".join(
+            f"[Page {chunk['page_number']}]\n{chunk['chunk_text']}"
+            for chunk in chunks
+        )
+        answer = answer_pdf_question(retrieved_context, request.question)
+        sources = []
+        source_pages = set()
+        for chunk in chunks:
+            if (
+                chunk["page_number"] in answer["page_numbers"]
+                and chunk["page_number"] not in source_pages
+            ):
+                sources.append({
+                    "page_number": chunk["page_number"],
+                    "similarity": chunk["similarity"],
+                })
+                source_pages.add(chunk["page_number"])
+
         return {
             "document_id": document_id,
             "filename": document["filename"],
             "question": request.question,
             "answer": answer["answer"],
             "page_numbers": answer["page_numbers"],
+            "sources": sources,
+            "retrieved_count": len(chunks),
+            "sufficient_context": bool(answer["page_numbers"]),
         }
     except HTTPException:
         raise

@@ -21,6 +21,12 @@ backend, agent, external-service, frontend, and secure logging improvements.
 See [Day 24: PDF Q&A and Document Understanding](./docs/DAY_24.md) for PDF
 upload, extraction, document management, grounded questions, and page references.
 
+## Day 25 — Advanced RAG and semantic document search
+
+See [Day 25: Advanced RAG and Semantic Document Search](./docs/DAY_25.md) for
+PDF chunking, Gemini embeddings, Supabase pgvector setup, semantic retrieval,
+and grounded source references.
+
 ## Local environment files
 
 - Copy `backend/.env.example` to `backend/.env` and fill in values locally.

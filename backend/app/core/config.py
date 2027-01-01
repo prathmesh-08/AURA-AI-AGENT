@@ -11,6 +11,70 @@ load_dotenv(ENV_FILE)
 # Gemini configuration
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_EMBEDDING_MODEL = os.getenv(
+    "AURA_GEMINI_EMBEDDING_MODEL",
+    "gemini-embedding-001",
+)
+
+
+def _positive_int_environment(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        return max(
+            minimum,
+            min(int(os.getenv(name, str(default))), maximum),
+        )
+    except ValueError:
+        return default
+
+
+def _bounded_float_environment(
+    name: str,
+    default: float,
+    minimum: float,
+    maximum: float,
+) -> float:
+    try:
+        return max(
+            minimum,
+            min(float(os.getenv(name, str(default))), maximum),
+        )
+    except ValueError:
+        return default
+
+
+AURA_DOCUMENT_CHUNK_SIZE = _positive_int_environment(
+    "AURA_DOCUMENT_CHUNK_SIZE",
+    1200,
+    200,
+    8000,
+)
+AURA_DOCUMENT_CHUNK_OVERLAP = _positive_int_environment(
+    "AURA_DOCUMENT_CHUNK_OVERLAP",
+    150,
+    0,
+    1500,
+)
+if AURA_DOCUMENT_CHUNK_OVERLAP >= AURA_DOCUMENT_CHUNK_SIZE:
+    AURA_DOCUMENT_CHUNK_OVERLAP = AURA_DOCUMENT_CHUNK_SIZE // 4
+
+AURA_EMBEDDING_DIMENSIONS = _positive_int_environment(
+    "AURA_EMBEDDING_DIMENSIONS",
+    768,
+    128,
+    3072,
+)
+AURA_RAG_TOP_K = _positive_int_environment(
+    "AURA_RAG_TOP_K",
+    5,
+    1,
+    20,
+)
+AURA_RAG_SIMILARITY_THRESHOLD = _bounded_float_environment(
+    "AURA_RAG_SIMILARITY_THRESHOLD",
+    0.35,
+    0.0,
+    1.0,
+)
 
 # Supabase configuration
 SUPABASE_URL = os.getenv("SUPABASE_URL")

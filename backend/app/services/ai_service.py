@@ -9,7 +9,12 @@ from zoneinfo import ZoneInfo
 from google import genai
 from google.genai import types
 
-from app.core.config import GEMINI_API_KEY, GEMINI_MODEL
+from app.core.config import (
+    GEMINI_API_KEY,
+    GEMINI_MODEL,
+    GEMINI_EMBEDDING_MODEL,
+    AURA_EMBEDDING_DIMENSIONS,
+)
 
 from app.tools.gemini_tools import (
     calculator,
@@ -129,6 +134,72 @@ AURA_TOOLS = [
     prepare_email_draft,
     prepare_calendar_event,
 ]
+
+
+def generate_embedding(text: str, task_type: str) -> list[float]:
+    if not text or not text.strip():
+        raise ValueError("Embedding text is required.")
+    if task_type not in {"RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"}:
+        raise ValueError("Unsupported embedding task type.")
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = client.models.embed_content(
+                model=GEMINI_EMBEDDING_MODEL,
+                contents=text.strip(),
+                config=types.EmbedContentConfig(
+                    task_type=task_type,
+                    output_dimensionality=AURA_EMBEDDING_DIMENSIONS,
+                    auto_truncate=True,
+                ),
+            )
+            embeddings = getattr(response, "embeddings", None)
+            if not embeddings:
+                raise ValueError("Gemini returned no embedding.")
+
+            values = getattr(embeddings[0], "values", None)
+            if not isinstance(values, (list, tuple)) or not values:
+                raise ValueError("Gemini returned a malformed embedding.")
+
+            embedding = [float(value) for value in values]
+            if len(embedding) != AURA_EMBEDDING_DIMENSIONS:
+                raise ValueError("Gemini returned an unexpected embedding size.")
+            if not all(
+                isinstance(value, float)
+                and -1e308 < value < 1e308
+                for value in embedding
+            ):
+                raise ValueError("Gemini returned invalid embedding values.")
+            return embedding
+        except Exception as error:
+            error_message = str(error).upper()
+            temporary_error = any(
+                code in error_message
+                for code in (
+                    "503",
+                    "429",
+                    "408",
+                    "504",
+                    "TIMEOUT",
+                    "UNAVAILABLE",
+                    "RESOURCE_EXHAUSTED",
+                )
+            )
+            if temporary_error and attempt < MAX_RETRIES - 1:
+                wait_time = 2 ** attempt
+                logger.warning(
+                    "Gemini embedding temporary failure; retry scheduled",
+                    extra={
+                        "attempt": attempt + 1,
+                        "retry_wait_seconds": wait_time,
+                        "error_type": type(error).__name__,
+                    },
+                )
+                time.sleep(wait_time)
+                continue
+            raise
+
+    raise RuntimeError("Gemini embedding request failed after retries.")
 
 
 def answer_pdf_question(document_context: str, question: str) -> dict:
